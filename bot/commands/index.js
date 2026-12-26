@@ -1,15 +1,27 @@
-const fs = require('fs')
-const path = require('path')
-
-const commands = {}
+const commands = new Map();
 
 function loadCommands() {
-    const categories = fs.readdirSync(__dirname).filter(f => f.endsWith('.js') && f !== 'index.js' && f !== 'ai.js')
-    categories.forEach(file => {
-        const cmds = require(path.join(__dirname, file))
-        Object.assign(commands, cmds)
-    })
-    return commands
+    commands.clear();
+
+    const fun = require('./fun');
+    const ai = require('./ai');
+
+    const modules = [fun, ai];
+
+    for (const mod of modules) {
+        if (Array.isArray(mod)) {
+            for (const cmd of mod) {
+                if (cmd.name) commands.set(cmd.name, cmd);
+                if (Array.isArray(cmd.aliases)) {
+                    for (const alias of cmd.aliases) {
+                        commands.set(alias, cmd);
+                    }
+                }
+            }
+        }
+    }
+
+    return commands;
 }
 
-module.exports = { commands, loadCommands }
+module.exports = { commands, loadCommands };
