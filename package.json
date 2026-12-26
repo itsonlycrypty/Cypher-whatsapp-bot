@@ -1,15 +1,17 @@
 {
   "name": "cypher-whatsapp-bot",
   "version": "1.0.0",
+  "description": "CYPHER v1 WhatsApp Bot & Pairing Site",
+  "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.0",
-    "express": "^4.18.2",
-    "node-fetch": "^2.6.7"
+    "@whiskeysockets/baileys": "^6.7.12",
+    "express": "^4.21.2",
+    "pino": "^9.6.0"
   },
   "engines": {
-    "node": "18.x"
+    "node": ">=18.0.0"
   }
 }
