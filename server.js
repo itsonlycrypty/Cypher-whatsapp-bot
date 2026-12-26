@@ -2,41 +2,88 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
+const pino = require('pino');
 
 if (typeof globalThis.crypto === 'undefined') globalThis.crypto = crypto;
 
-const { makeWASocket, useMultiFileAuthState, Browsers, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+const {
+    makeWASocket,
+    useMultiFileAuthState,
+    Browsers,
+    fetchLatestBaileysVersion
+} = require('@whiskeysockets/baileys');
+
+const { startBot } = require('./bot/index');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Persistent auth folder
+const AUTH_DIR = path.join(__dirname, 'auth_info_baileys');
+if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
+
+// Enable CORS so Netlify frontend can call this backend
+app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    if (req.method === 'OPTIONS') return res.sendStatus(200);
+    next();
+});
+
 const publicPath = path.join(__dirname, 'public');
-if (!fs.existsSync(publicPath)) fs.mkdirSync(publicPath, { recursive: true });
 app.use(express.static(publicPath));
 
-app.get('/', (req, res) => res.sendFile(path.join(publicPath, 'index.html')));
+app.get('/', (req, res) => {
+    res.sendFile(path.join(publicPath, 'index.html'));
+});
+
+let pairingInProgress = false;
 
 app.get('/api/pair', async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
 
-    if (req.query.ping === 'true') return res.json({ status: 'online' });
+    if (req.query.ping === 'true') {
+        return res.json({ status: 'online' });
+    }
 
     let phone = (req.query.phone || '').replace(/\D/g, '');
-    // Remove leading zero if present (e.g., 070... -> 70...)
     if (phone.startsWith('0')) phone = phone.substring(1);
 
     if (!phone || phone.length < 10) {
-        return res.status(400).json({ success: false, error: 'Valid phone number required (no leading zero)' });
+        return res.status(400).json({
+            success: false,
+            error: 'Valid phone number required (with country code, no leading zero)'
+        });
     }
 
-    const tempDir = path.join(os.tmpdir(), `pair-${Date.now()}`);
-    fs.mkdirSync(tempDir, { recursive: true });
+    if (pairingInProgress) {
+        return res.status(429).json({
+            success: false,
+            error: 'Pairing already in progress. Please wait...'
+        });
+    }
+
+    pairingInProgress = true;
 
     try {
-        console.log(`Pairing request for ${phone}`);
-        const { state, saveCreds } = await useMultiFileAuthState(tempDir);
-        const { version } = await fetchLatestBaileysVersion();
+        const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+
+        if (state.creds.registered) {
+            pairingInProgress = false;
+            return res.json({
+                success: false,
+                error: 'This bot is already paired. Delete auth_info_baileys folder to re-pair.'
+            });
+        }
+
+        let version;
+        try {
+            const latest = await fetchLatestBaileysVersion();
+            version = latest.version;
+        } catch (e) {
+            console.log('Using default WA version');
+        }
 
         const sock = makeWASocket({
             version,
@@ -44,45 +91,84 @@ app.get('/api/pair', async (req, res) => {
             printQRInTerminal: false,
             syncFullHistory: false,
             browser: Browsers.macOS('Safari'),
+            logger: pino({ level: 'silent' })
         });
 
-        // Wait for connection.open (15s timeout)
-        console.log('Waiting for connection.open...');
-        await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error('Connection timeout')), 15000);
+        sock.ev.on('creds.update', saveCreds);
+
+        // Wait briefly for socket to be ready before requesting pairing code
+        await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 2500);
             sock.ev.on('connection.update', (u) => {
-                console.log('Connection update:', u.connection);
-                if (u.connection === 'open') {
+                if (u.qr || u.connection) {
                     clearTimeout(timer);
                     resolve();
-                }
-                if (u.connection === 'close') {
-                    clearTimeout(timer);
-                    reject(new Error('Connection closed'));
                 }
             });
         });
 
-        console.log('Connection open, requesting code...');
-        const code = await Promise.race([
-            sock.requestPairingCode(phone),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('Code request timeout')), 5000))
-        ]);
+        if (sock.authState.creds.registered) {
+            pairingInProgress = false;
+            return res.json({ success: false, error: 'Already registered' });
+        }
 
-        console.log('Code generated:', code);
-        sock.end();
-        fs.rmSync(tempDir, { recursive: true, force: true });
+        console.log(`Requesting pairing code for ${phone}...`);
+        const code = await sock.requestPairingCode(phone);
+        console.log('Generated pairing code:', code);
 
-        return res.json({ success: true, code });
+        // Return code to user, DO NOT close socket so pairing can complete
+        res.json({ success: true, code });
+
+        // Listen for successful link
+        sock.ev.on('connection.update', async (update) => {
+            const { connection } = update;
+            if (connection === 'open') {
+                console.log('✅ WhatsApp paired successfully!');
+                pairingInProgress = false;
+                try {
+                    await startBot(sock);
+                } catch (err) {
+                    console.error('Failed to attach bot:', err.message);
+                }
+            } else if (connection === 'close') {
+                console.log('Pairing socket closed.');
+                pairingInProgress = false;
+            }
+        });
+
+        // Keep pairing socket open for 2 minutes for user to type code
+        setTimeout(() => {
+            if (!sock.authState.creds.registered) {
+                console.log('Pairing window timed out.');
+                pairingInProgress = false;
+                try { sock.end(); } catch (e) {}
+            }
+        }, 120000);
+
     } catch (error) {
         console.error('Pairing error:', error.message);
-        try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (e) {}
-        return res.status(500).json({ success: false, error: error.message });
+        pairingInProgress = false;
+        return res.status(500).json({
+            success: false,
+            error: error.message || 'Failed to generate pairing code'
+        });
     }
 });
 
-// Start the main bot (owner's session)
-const { startBot } = require('./bot/index');
-startBot().catch(err => console.error('Bot error:', err));
+// If already paired previously, start bot automatically
+const credsFile = path.join(AUTH_DIR, 'creds.json');
+if (fs.existsSync(credsFile)) {
+    try {
+        const creds = JSON.parse(fs.readFileSync(credsFile, 'utf8'));
+        if (creds && creds.me) {
+            console.log('Existing session found. Starting bot...');
+            startBot().catch(err => console.error('Bot startup error:', err.message));
+        }
+    } catch (e) {
+        console.log('No valid existing session.');
+    }
+}
 
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+app.listen(PORT, () => {
+    console.log(`🚀 Server running on port ${PORT}`);
+});
