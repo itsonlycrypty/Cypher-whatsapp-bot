@@ -1,12 +1,19 @@
-const { makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
-const { commands, loadCommands } = require('./commands/index');
-const { handleAI } = require('./commands/ai');
+const {
+    makeWASocket,
+    useMultiFileAuthState,
+    Browsers,
+    fetchLatestBaileysVersion,
+    DisconnectReason
+} = require('@whiskeysockets/baileys');
+const pino = require('pino');
 const fs = require('fs');
 const path = require('path');
+const { commands, loadCommands } = require('./commands');
+const { handleAI } = require('./commands/ai');
 
 // ========== BOT CONFIG ==========
 const PREFIX = ".";
-const OWNER_NUMBER = "2347016334222";   // <-- CHANGE TO YOUR NUMBER
+const OWNER_NUMBER = "2347016334222";
 const BOT_NAME = "CYPHER v1";
 const VERSION = "1.0.0";
 const OWNER_NAME = "Crypty";
@@ -14,7 +21,8 @@ const DEVELOPER = "Mole";
 const START_TIME = Date.now();
 
 // ========== WHITELIST SYSTEM ==========
-const WHITELIST_FILE = path.join(__dirname, '..', 'auth', 'whitelist.json');
+const AUTH_DIR = path.join(__dirname, '..', 'auth_info_baileys');
+const WHITELIST_FILE = path.join(__dirname, '..', 'whitelist.json');
 
 function loadWhitelist() {
     if (!fs.existsSync(WHITELIST_FILE)) {
@@ -22,11 +30,8 @@ function loadWhitelist() {
         return [OWNER_NUMBER];
     }
     try {
-        const data = fs.readFileSync(WHITELIST_FILE, 'utf-8');
-        const list = JSON.parse(data);
-        if (!list.includes(OWNER_NUMBER)) list.push(OWNER_NUMBER);
-        return list;
-    } catch {
+        return JSON.parse(fs.readFileSync(WHITELIST_FILE, 'utf8'));
+    } catch (e) {
         return [OWNER_NUMBER];
     }
 }
@@ -35,200 +40,127 @@ function saveWhitelist(list) {
     fs.writeFileSync(WHITELIST_FILE, JSON.stringify(list, null, 2));
 }
 
-// ========== LOAD COMMANDS ==========
-loadCommands();
-console.log(`≡ Loaded ${Object.keys(commands).length} commands`);
-
-// ========== UPTIME ==========
-function getUptime() {
-    const seconds = Math.floor((Date.now() - START_TIME) / 1000);
-    const d = Math.floor(seconds / 86400);
-    const h = Math.floor((seconds % 86400) / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = seconds % 60;
-    return `${d}d ${h}h ${m}m ${s}s`;
+function isWhitelisted(number) {
+    const clean = number.replace(/\D/g, '');
+    const list = loadWhitelist();
+    return clean === OWNER_NUMBER || list.includes(clean);
 }
 
-async function startBot(authFolder = 'auth') {
-    const { version } = await fetchLatestBaileysVersion();
-    const { state, saveCreds } = await useMultiFileAuthState(authFolder);
+// ========== START BOT ==========
+async function startBot(existingSock = null) {
+    loadCommands();
 
-    const sock = makeWASocket({
-        version,
-        auth: state,
-        printQRInTerminal: false,   // we use pairing code via website, not QR
-        syncFullHistory: false
-    });
+    let sock = existingSock;
+    let saveCreds = null;
 
-    // ========== CONNECTION UPDATE (no pairing code here) ==========
-    sock.ev.on('connection.update', async (update) => {
-        const { connection } = update;
-        if (connection === 'open') {
-            console.log(`≡ ${BOT_NAME} v${VERSION} — ONLINE`);
-            console.log(`≡ Prefix: ${PREFIX} | Commands: ${Object.keys(commands).length}`);
-            console.log(`≡ Owner: ${OWNER_NAME} | Assisted by: ${DEVELOPER}`);
-        }
-        if (connection === 'close') {
-            console.log("≡ Notice: Reconnecting...");
-            setTimeout(() => startBot(authFolder), 5000);
-        }
-    });
+    if (!sock) {
+        const { state, saveCreds: save } = await useMultiFileAuthState(AUTH_DIR);
+        saveCreds = save;
 
-    sock.ev.on('creds.update', saveCreds);
-
-    // ========== MESSAGE HANDLER with WHITELIST ==========
-    sock.ev.on('messages.upsert', async (m) => {
-        const msg = m.messages[0];
-        if (!msg.message || msg.key.fromMe) return;
-
-        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || "";
-        const sender = msg.key.remoteJid;
-        const isGroup = sender.includes('@g.us');
-        const senderNumber = msg.key.participant?.split('@')[0] || sender.split('@')[0];
-        const isOwner = senderNumber === OWNER_NUMBER;
-
-        const whitelist = loadWhitelist();
-        const isAuthorized = isOwner || whitelist.includes(senderNumber);
-
-        // ---- WHITELIST CHECK ----
-        if (!isAuthorized) {
-            await sock.sendMessage(sender, { text: "⛔ You are not authorized to use this bot. Contact the owner." });
-            return;
-        }
-
-        // ---- HANDLE COMMANDS ----
-        if (!text.startsWith(PREFIX)) {
-            if (!isGroup && text.length > 2) {
-                await handleAI(sock, msg, text, senderNumber);
-            }
-            return;
-        }
-
-        const cmd = text.slice(PREFIX.length).trim().split(' ')[0].toLowerCase();
-        const args = text.slice(PREFIX.length + cmd.length).trim();
-
-        console.log(`≡ [${senderNumber}] .${cmd} ${args.slice(0, 30)}...`);
-
-        // ---- WHITELIST MANAGEMENT (owner only) ----
-        if (isOwner) {
-            if (cmd === "adduser") {
-                const newUser = args.replace(/\D/g, '');
-                if (!newUser || newUser.length < 10) {
-                    await sock.sendMessage(sender, { text: "❌ Provide a valid number (e.g., .adduser 2347016334222)" });
-                    return;
-                }
-                let list = loadWhitelist();
-                if (list.includes(newUser)) {
-                    await sock.sendMessage(sender, { text: `✅ ${newUser} is already authorized.` });
-                    return;
-                }
-                list.push(newUser);
-                saveWhitelist(list);
-                await sock.sendMessage(sender, { text: `✅ ${newUser} added to whitelist.` });
-                return;
-            }
-
-            if (cmd === "deluser" || cmd === "removeuser") {
-                const target = args.replace(/\D/g, '');
-                if (!target || target === OWNER_NUMBER) {
-                    await sock.sendMessage(sender, { text: "❌ Cannot remove owner or invalid number." });
-                    return;
-                }
-                let list = loadWhitelist();
-                if (!list.includes(target)) {
-                    await sock.sendMessage(sender, { text: `❌ ${target} not in whitelist.` });
-                    return;
-                }
-                list = list.filter(n => n !== target);
-                saveWhitelist(list);
-                await sock.sendMessage(sender, { text: `✅ ${target} removed from whitelist.` });
-                return;
-            }
-
-            if (cmd === "listusers" || cmd === "whitelist") {
-                const list = loadWhitelist();
-                const msgText = `≡ Authorized Users (${list.length}):\n\n${list.map((n, i) => `${i+1}. ${n}`).join('\n')}`;
-                await sock.sendMessage(sender, { text: msgText });
-                return;
-            }
-        }
-
-        // ---- NORMAL COMMANDS (for authorized users) ----
+        let version;
         try {
-            if (commands[cmd]) {
-                await commands[cmd].execute(sock, msg, args, { senderNumber, isOwner, isGroup, BOT_NAME, VERSION, OWNER_NAME, DEVELOPER });
-            } else if (cmd === "menu" || cmd === "start" || cmd === "help") {
-                await sendFullMenu(sock, sender);
-            } else if (cmd === "allcmds") {
-                await sendAllCommands(sock, sender);
-            } else if (cmd === "info" || cmd === "about") {
-                await sendBotInfo(sock, sender);
-            } else if (cmd === "uptime") {
-                await sock.sendMessage(sender, { text: `≡ Uptime: ${getUptime()}` });
-            } else {
-                await sock.sendMessage(sender, {
-                    text: `⟡ Warning: Command ".${cmd}" not found\nType ${PREFIX}menu for all commands.`
-                });
+            const latest = await fetchLatestBaileysVersion();
+            version = latest.version;
+        } catch (e) {}
+
+        sock = makeWASocket({
+            version,
+            auth: state,
+            printQRInTerminal: false,
+            syncFullHistory: false,
+            browser: Browsers.macOS('Safari'),
+            logger: pino({ level: 'silent' })
+        });
+
+        sock.ev.on('creds.update', saveCreds);
+
+        sock.ev.on('connection.update', (update) => {
+            const { connection, lastDisconnect } = update;
+            if (connection === 'close') {
+                const statusCode = lastDisconnect?.error?.output?.statusCode;
+                const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+                console.log('Connection closed. Reconnecting:', shouldReconnect);
+                if (shouldReconnect) {
+                    setTimeout(() => startBot(), 5000);
+                }
+            } else if (connection === 'open') {
+                console.log(`✅ ${BOT_NAME} is online!`);
             }
-        } catch (err) {
-            console.error(`≡ Error in .${cmd}:`, err);
-            await sock.sendMessage(sender, { text: `⟡ Error: Error executing .${cmd}` });
+        });
+    }
+
+    // Message handler
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        if (type !== 'notify') return;
+
+        for (const msg of messages) {
+            if (!msg.message) continue;
+            if (msg.key.fromMe) continue;
+
+            const from = msg.key.remoteJid;
+            const sender = msg.key.participant || msg.key.remoteJid;
+            const senderNumber = sender.split('@')[0];
+
+            const text =
+                msg.message.conversation ||
+                msg.message.extendedTextMessage?.text ||
+                msg.message.imageMessage?.caption ||
+                '';
+
+            if (!text) continue;
+
+            // AI auto-response in private chats or when tagged / no prefix
+            if (!text.startsWith(PREFIX) && !from.endsWith('@g.us')) {
+                try {
+                    await handleAI(sock, msg, text, from);
+                } catch (e) {
+                    console.error('AI error:', e.message);
+                }
+                continue;
+            }
+
+            if (!text.startsWith(PREFIX)) continue;
+
+            const args = text.slice(PREFIX.length).trim().split(/ +/);
+            const commandName = args.shift().toLowerCase();
+
+            const cmd = commands.get(commandName);
+            if (!cmd) continue;
+
+            // Owner/Whitelist check
+            if (cmd.ownerOnly && senderNumber !== OWNER_NUMBER) {
+                await sock.sendMessage(from, { text: '❌ Owner only command.' }, { quoted: msg });
+                continue;
+            }
+
+            try {
+                await cmd.execute({
+                    sock,
+                    msg,
+                    from,
+                    sender,
+                    senderNumber,
+                    args,
+                    text,
+                    PREFIX,
+                    OWNER_NUMBER,
+                    BOT_NAME,
+                    VERSION,
+                    OWNER_NAME,
+                    DEVELOPER,
+                    START_TIME,
+                    isWhitelisted,
+                    loadWhitelist,
+                    saveWhitelist
+                });
+            } catch (err) {
+                console.error(`Command ${commandName} error:`, err.message);
+                await sock.sendMessage(from, { text: `❌ Error: ${err.message}` }, { quoted: msg });
+            }
         }
     });
 
     return sock;
 }
 
-// ========== MENU (TEXT ONLY – NO IMAGE) ==========
-async function sendFullMenu(sock, jid) {
-    const uptime = getUptime();
-    let text = `≡ ${BOT_NAME} v${VERSION} — MAIN MENU ≡\n\n`;
-    text += `╭───────────────────────\n`;
-    text += `◇ Owner: ${OWNER_NAME}\n`;
-    text += `◇ Assisted by: ${DEVELOPER}\n`;
-    text += `◇ Version: ${VERSION}\n`;
-    text += `◇ Uptime: ${uptime}\n`;
-    text += `◇ Commands: ${Object.keys(commands).length}+\n`;
-    text += `◇ Prefix: ${PREFIX}\n`;
-    text += `╰───────────────────────\n\n`;
-    text += `≡ CATEGORIES:\n\n`;
-    text += `◇ ${PREFIX}ai — AI Chat\n`;
-    text += `◇ ${PREFIX}fun — Fun & Games\n`;
-    text += `◇ ${PREFIX}tools — Utilities\n`;
-    text += `◇ ${PREFIX}admin — Group Management\n`;
-    text += `◇ ${PREFIX}download — Media Downloaders\n`;
-    text += `◇ ${PREFIX}system — System Info\n`;
-    text += `◇ ${PREFIX}allcmds — Full Command List\n\n`;
-    text += `> ≡ "No filters. No limits. Just pure intelligence." ≡\n`;
-    text += `> Created by ${OWNER_NAME} • Assisted by ${DEVELOPER}`;
-
-    await sock.sendMessage(jid, { text });
-}
-
-async function sendBotInfo(sock, jid) {
-    const uptime = getUptime();
-    const text = `≡ ${BOT_NAME} v${VERSION} — BOT INFO ≡\n\n`
-        + `◇ Owner: ${OWNER_NAME}\n`
-        + `◇ Assisted by: ${DEVELOPER}\n`
-        + `◇ Version: ${VERSION}\n`
-        + `◇ Uptime: ${uptime}\n`
-        + `◇ Commands: ${Object.keys(commands).length}+\n`
-        + `◇ Status: ✅ Online\n`
-        + `◇ Prefix: ${PREFIX}\n\n`
-        + `> ≡ "No filters. No limits. Just pure intelligence." ≡`;
-    await sock.sendMessage(jid, { text });
-}
-
-async function sendAllCommands(sock, jid) {
-    const cmdList = Object.keys(commands).map(c => `${PREFIX}${c}`).join("\n");
-    await sock.sendMessage(jid, {
-        text: `≡ ALL ${Object.keys(commands).length} COMMANDS:\n\n${cmdList}`
-    });
-}
-
-// ========== START BOT ==========
-if (require.main === module) {
-    startBot();
-}
-
-module.exports = { startBot, getUptime };
+module.exports = { startBot };
