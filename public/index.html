@@ -5,11 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>CYPHER · Pair</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: #0f0f1a;
@@ -21,183 +17,76 @@
             color: #e0e0e0;
         }
         .container {
-            max-width: 420px;
-            width: 100%;
-            background: #1a1a2e;
-            border-radius: 28px;
-            padding: 30px 24px;
-            border: 1px solid #2a2a3e;
+            max-width: 420px; width: 100%;
+            background: #1a1a2e; border-radius: 28px;
+            padding: 30px 24px; border: 1px solid #2a2a3e;
             box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
         }
         .logo {
-            font-size: 28px;
-            font-weight: 800;
+            font-size: 28px; font-weight: 800;
             background: linear-gradient(135deg, #a855f7, #3b82f6);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            text-align: center;
-            margin-bottom: 4px;
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            text-align: center; margin-bottom: 4px;
         }
         .sub {
-            text-align: center;
-            color: #8b8ba3;
-            font-size: 14px;
-            margin-bottom: 24px;
-            border-bottom: 1px solid #2a2a3e;
-            padding-bottom: 16px;
+            text-align: center; color: #8b8ba3; font-size: 14px;
+            margin-bottom: 24px; border-bottom: 1px solid #2a2a3e; padding-bottom: 16px;
         }
         .input-group {
-            display: flex;
-            align-items: center;
-            background: #0e0e16;
-            border-radius: 14px;
-            border: 1px solid #2a2a3e;
-            padding: 4px;
-            margin: 12px 0;
+            display: flex; align-items: center; background: #0e0e16;
+            border-radius: 14px; border: 1px solid #2a2a3e; padding: 4px; margin: 12px 0;
         }
-        .input-group:focus-within {
-            border-color: #8b5cf6;
-        }
+        .input-group:focus-within { border-color: #8b5cf6; }
         .input-group select {
-            background: transparent;
-            border: none;
-            padding: 14px 8px 14px 12px;
-            color: #fff;
-            font-size: 16px;
-            outline: none;
-            width: 110px;
-            appearance: none;
-            -webkit-appearance: none;
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238b8ba3' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");
-            background-repeat: no-repeat;
-            background-position: right 12px center;
-            padding-right: 34px;
+            background: transparent; border: none; padding: 14px 8px 14px 12px;
+            color: #fff; font-size: 16px; outline: none; width: 110px;
+            appearance: none; -webkit-appearance: none;
         }
-        .input-group select option {
-            background: #1a1a2e;
-            color: #fff;
-        }
+        .input-group select option { background: #1a1a2e; color: #fff; }
         .input-group input {
-            background: transparent;
-            border: none;
-            padding: 14px 12px;
-            width: 100%;
-            color: #fff;
-            font-size: 16px;
-            outline: none;
+            background: transparent; border: none; padding: 14px 12px;
+            width: 100%; color: #fff; font-size: 16px; outline: none;
         }
-        .input-group input::placeholder {
-            color: #4a4a5a;
-        }
+        .input-group input::placeholder { color: #4a4a5a; }
         .btn {
-            width: 100%;
-            padding: 16px;
+            width: 100%; padding: 16px;
             background: linear-gradient(135deg, #8b5cf6, #6366f1);
-            border: none;
-            border-radius: 14px;
-            font-weight: 700;
-            font-size: 17px;
-            color: #fff;
-            cursor: pointer;
-            margin-top: 8px;
-            transition: 0.2s;
+            border: none; border-radius: 14px; font-weight: 700;
+            font-size: 17px; color: #fff; cursor: pointer; margin-top: 8px;
         }
-        .btn:active {
-            transform: scale(0.97);
-            opacity: 0.85;
-        }
-        .btn:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-            transform: none;
-        }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
         #result {
-            margin-top: 20px;
-            padding: 16px;
-            background: #0e0e16;
-            border-radius: 14px;
-            min-height: 70px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            border: 1px dashed #2a2a3e;
-            text-align: center;
+            margin-top: 20px; padding: 16px; background: #0e0e16;
+            border-radius: 14px; min-height: 70px;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            border: 1px dashed #2a2a3e; text-align: center;
         }
         .code-display {
-            font-size: 40px;
-            font-weight: 800;
-            letter-spacing: 4px;
+            font-size: 40px; font-weight: 800; letter-spacing: 4px;
             background: linear-gradient(135deg, #fbbf24, #f59e0b);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
             font-family: 'Courier New', monospace;
         }
         .copy-btn {
-            margin-top: 10px;
-            padding: 8px 24px;
-            background: #2a2a3e;
-            border: none;
-            border-radius: 30px;
-            color: #cbd5e1;
-            font-size: 13px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: 0.2s;
+            margin-top: 10px; padding: 8px 24px; background: #2a2a3e;
+            border: none; border-radius: 30px; color: #cbd5e1;
+            font-size: 13px; font-weight: 600; cursor: pointer;
         }
-        .copy-btn:active {
-            transform: scale(0.95);
-        }
-        .copy-btn.copied {
-            background: #4ade80;
-            color: #000;
-        }
-        .error-text {
-            color: #f87171;
-        }
-        .info-text {
-            color: #8b8ba3;
-        }
+        .copy-btn.copied { background: #4ade80; color: #000; }
+        .error-text { color: #f87171; }
+        .info-text { color: #8b8ba3; }
         .spinner {
-            width: 28px;
-            height: 28px;
-            border: 3px solid #2a2a3e;
-            border-top: 3px solid #8b5cf6;
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-            margin: 0 auto;
+            width: 28px; height: 28px; border: 3px solid #2a2a3e;
+            border-top: 3px solid #8b5cf6; border-radius: 50%;
+            animation: spin 0.8s linear infinite; margin: 0 auto;
         }
-        @keyframes spin {
-            to {
-                transform: rotate(360deg);
-            }
-        }
+        @keyframes spin { to { transform: rotate(360deg); } }
         .steps {
-            margin-top: 24px;
-            font-size: 13px;
-            color: #8b8ba3;
-            border-top: 1px solid #2a2a3e;
-            padding-top: 16px;
-            line-height: 1.7;
+            margin-top: 24px; font-size: 13px; color: #8b8ba3;
+            border-top: 1px solid #2a2a3e; padding-top: 16px; line-height: 1.7;
         }
-        .steps strong {
-            color: #cbd5e1;
-        }
-        .footer {
-            margin-top: 16px;
-            text-align: center;
-            font-size: 11px;
-            color: #4a4a5a;
-        }
-        @media (max-width: 420px) {
-            .container {
-                padding: 20px 16px;
-            }
-            .input-group select {
-                width: 90px;
-                font-size: 14px;
-            }
-        }
+        .steps strong { color: #cbd5e1; }
+        .footer { margin-top: 16px; text-align: center; font-size: 11px; color: #4a4a5a; }
     </style>
 </head>
 <body>
@@ -212,22 +101,7 @@
                 <option value="44">🇬🇧 UK (+44)</option>
                 <option value="91">🇮🇳 India (+91)</option>
                 <option value="61">🇦🇺 Australia (+61)</option>
-                <option value="55">🇧🇷 Brazil (+55)</option>
-                <option value="81">🇯🇵 Japan (+81)</option>
-                <option value="86">🇨🇳 China (+86)</option>
-                <option value="49">🇩🇪 Germany (+49)</option>
-                <option value="33">🇫🇷 France (+33)</option>
-                <option value="39">🇮🇹 Italy (+39)</option>
-                <option value="7">🇷🇺 Russia (+7)</option>
-                <option value="82">🇰🇷 South Korea (+82)</option>
-                <option value="52">🇲🇽 Mexico (+52)</option>
-                <option value="31">🇳🇱 Netherlands (+31)</option>
-                <option value="46">🇸🇪 Sweden (+46)</option>
-                <option value="41">🇨🇭 Switzerland (+41)</option>
-                <option value="34">🇪🇸 Spain (+34)</option>
                 <option value="27">🇿🇦 South Africa (+27)</option>
-                <option value="971">🇦🇪 UAE (+971)</option>
-                <option value="966">🇸🇦 Saudi Arabia (+966)</option>
             </select>
             <input type="tel" id="phoneInput" placeholder="7016334222" oninput="this.value = this.value.replace(/^0+/, '')" />
         </div>
@@ -240,33 +114,32 @@
 
         <div class="steps">
             <strong>◈ HOW IT WORKS</strong><br />
-            <strong>❶</strong> Select your country – the code auto‑fills.<br />
-            <strong>❷</strong> Enter your local number (without country code).<br />
-            <strong>❸</strong> Tap the button – we'll request a code from WhatsApp.<br />
-            <strong>❹</strong> Copy the 8‑digit code.<br />
-            <strong>❺</strong> Open WhatsApp → Settings → Linked Devices → Link with Phone Number → paste the code.
+            <strong>❶</strong> Select your country.<br />
+            <strong>❷</strong> Enter your number (without leading 0).<br />
+            <strong>❸</strong> Tap generate and copy the 8‑digit code.<br />
+            <strong>❹</strong> Open WhatsApp → Linked Devices → Link with Phone Number → enter code.
         </div>
 
         <div class="footer">© 2026 CYPHER v1 — Built by Crypty &amp; Mole</div>
     </div>
 
     <script>
+        // ⚠️ PASTE YOUR BACKEND URL HERE (e.g. "https://your-app.koyeb.app")
+        // Leave empty "" if opening directly from the backend server
+        const BACKEND_URL = "";
+
         const btn = document.getElementById('getCodeBtn');
         const countrySelect = document.getElementById('countryCode');
         const phoneInput = document.getElementById('phoneInput');
         const resultDiv = document.getElementById('result');
 
-        // Auto‑focus on the phone input
-        phoneInput.focus();
-
         btn.addEventListener('click', async () => {
             const countryCode = countrySelect.value;
             let localNumber = phoneInput.value.replace(/\D/g, '');
-            // Remove any leading zero (e.g., 070... -> 70...)
             if (localNumber.startsWith('0')) localNumber = localNumber.substring(1);
 
             if (!localNumber || localNumber.length < 6) {
-                resultDiv.innerHTML = `<span class="error-text">✖ Please enter a valid local number (no leading zero).</span>`;
+                resultDiv.innerHTML = `<span class="error-text">✖ Enter a valid local number.</span>`;
                 return;
             }
 
@@ -276,12 +149,8 @@
             btn.textContent = '⏳ Generating...';
             resultDiv.innerHTML = `<div class="spinner"></div>`;
 
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 30000);
-
             try {
-                const res = await fetch(`/api/pair?phone=${fullNumber}`, { signal: controller.signal });
-                clearTimeout(timeoutId);
+                const res = await fetch(`${BACKEND_URL}/api/pair?phone=${fullNumber}`);
                 const data = await res.json();
 
                 if (data.success) {
@@ -301,31 +170,13 @@
                                 btnCopy.textContent = '📋 Copy Code';
                                 btnCopy.classList.remove('copied');
                             }, 2000);
-                        }).catch(() => {
-                            // Fallback for mobile browsers
-                            const range = document.createRange();
-                            range.selectNode(document.getElementById('pairCode'));
-                            window.getSelection().removeAllRanges();
-                            window.getSelection().addRange(range);
-                            document.execCommand('copy');
-                            const btnCopy = document.getElementById('copyBtn');
-                            btnCopy.textContent = '✔ Copied!';
-                            btnCopy.classList.add('copied');
-                            setTimeout(() => {
-                                btnCopy.textContent = '📋 Copy Code';
-                                btnCopy.classList.remove('copied');
-                            }, 2000);
                         });
                     });
                 } else {
                     resultDiv.innerHTML = `<span class="error-text">✖ ${data.error || 'Unknown error'}</span>`;
                 }
             } catch (err) {
-                if (err.name === 'AbortError') {
-                    resultDiv.innerHTML = `<span class="error-text">⏰ Request timed out. Try again.</span>`;
-                } else {
-                    resultDiv.innerHTML = `<span class="error-text">✖ ${err.message}</span>`;
-                }
+                resultDiv.innerHTML = `<span class="error-text">✖ ${err.message}</span>`;
             } finally {
                 btn.disabled = false;
                 btn.textContent = '🔐 GENERATE PAIRING CODE';
@@ -333,4 +184,4 @@
         });
     </script>
 </body>
-    </html>
+</html>
