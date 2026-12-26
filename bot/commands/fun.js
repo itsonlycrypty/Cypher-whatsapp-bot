@@ -1,43 +1,55 @@
-const axios = require('axios')
+const os = require('os');
 
-module.exports = {
-    meme: {
-        description: "Send a random meme",
-        async execute(sock, msg, args, { sender }) {
-            const res = await axios.get("https://meme-api.com/gimme")
-            await sock.sendMessage(msg.key.remoteJid, { 
-                image: { url: res.data.url },
-                caption: `⟡ ${res.data.title}`
-            }, { quoted: msg })
+module.exports = [
+    {
+        name: 'ping',
+        aliases: ['speed'],
+        description: 'Check bot response speed',
+        async execute({ sock, msg, from, START_TIME }) {
+            const uptime = Math.floor((Date.now() - START_TIME) / 1000);
+            const reply = `🏓 Pong!\n⏱ Uptime: ${uptime}s`;
+            await sock.sendMessage(from, { text: reply }, { quoted: msg });
         }
     },
-    joke: {
-        description: "Tell a joke",
-        async execute(sock, msg, args, { sender }) {
-            const res = await axios.get("https://v2.jokeapi.dev/joke/Any?safe-mode")
-            const joke = res.data.type === 'single' ? res.data.joke : `${res.data.setup}\n\n${res.data.delivery}`
-            await sock.sendMessage(msg.key.remoteJid, { text: joke }, { quoted: msg })
+    {
+        name: 'alive',
+        aliases: ['status'],
+        description: 'Check if bot is alive',
+        async execute({ sock, msg, from, BOT_NAME, VERSION, OWNER_NAME, DEVELOPER, START_TIME }) {
+            const uptime = Math.floor((Date.now() - START_TIME) / 1000);
+            const text = `✅ *${BOT_NAME}* v${VERSION} is online!\n\n👤 Owner: ${OWNER_NAME}\n🛠 Dev: ${DEVELOPER}\n⏱ Uptime: ${uptime}s`;
+            await sock.sendMessage(from, { text }, { quoted: msg });
         }
     },
-    fact: {
-        description: "Random fun fact",
-        async execute(sock, msg, args, { sender }) {
-            const res = await axios.get("https://uselessfacts.jsph.pl/random.json?language=en")
-            await sock.sendMessage(msg.key.remoteJid, { text: `⟡ ${res.data.text}` }, { quoted: msg })
+    {
+        name: 'menu',
+        aliases: ['help'],
+        description: 'Show bot commands',
+        async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME }) {
+            const menu = `╭───「 *${BOT_NAME}* 」───
+│
+│ ${PREFIX}ping - Check speed
+│ ${PREFIX}alive - Bot status
+│ ${PREFIX}menu - Show this menu
+│ ${PREFIX}ai <text> - Ask AI
+│ ${PREFIX}joke - Random joke
+│
+╰───「 *${OWNER_NAME}* 」───`;
+            await sock.sendMessage(from, { text: menu }, { quoted: msg });
         }
     },
-    coinflip: {
-        description: "Flip a coin",
-        async execute(sock, msg, args, { sender }) {
-            const result = Math.random() > 0.5 ? "⟡ HEADS" : "⟡ TAILS"
-            await sock.sendMessage(msg.key.remoteJid, { text: result }, { quoted: msg })
-        }
-    },
-    dice: {
-        description: "Roll dice",
-        async execute(sock, msg, args, { sender }) {
-            const roll = Math.floor(Math.random() * 6) + 1
-            await sock.sendMessage(msg.key.remoteJid, { text: `⟡ You rolled a ${roll}` }, { quoted: msg })
+    {
+        name: 'joke',
+        aliases: [],
+        description: 'Random joke',
+        async execute({ sock, msg, from }) {
+            const jokes = [
+                "Why don't skeletons fight each other? They don't have the guts.",
+                "I told my computer I needed a break, and it said 'No problem, I'll go to sleep.'",
+                "Why did the developer go broke? Because he used up all his cache."
+            ];
+            const joke = jokes[Math.floor(Math.random() * jokes.length)];
+            await sock.sendMessage(from, { text: `😂 ${joke}` }, { quoted: msg });
         }
     }
-}
+];
