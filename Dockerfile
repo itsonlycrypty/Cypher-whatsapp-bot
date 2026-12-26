@@ -2,14 +2,15 @@ FROM node:20-slim
 
 WORKDIR /app
 
-# Install git so npm can fetch GitHub dependencies
+# Install git
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 
-# Force Git to use HTTPS instead of SSH for GitHub URLs
-RUN git config --global url."https://github.com/".insteadOf ssh://git@github.com/ \
- && git config --global url."https://github.com/".insteadOf git@github.com:
+# Rewrite SSH GitHub URLs to HTTPS (--add keeps both rules)
+RUN git config --global --add url."https://github.com/".insteadOf "ssh://git@github.com/" \
+ && git config --global --add url."https://github.com/".insteadOf "git@github.com:"
 
-COPY package*.json ./
+# Copy .npmrc BEFORE npm install
+COPY package.json .npmrc ./
 RUN npm install --omit=dev
 
 COPY . .
