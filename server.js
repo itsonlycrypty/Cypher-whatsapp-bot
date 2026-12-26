@@ -16,13 +16,15 @@ const {
 const { startBot } = require('./bot/index');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+
+// ✅ PORT FIX FOR BOT-HOSTING.NET
+const PORT = process.env.SERVER_PORT || process.env.PORT || 3000;
 
 // Persistent auth folder
 const AUTH_DIR = path.join(__dirname, 'auth_info_baileys');
 if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
 
-// Enable CORS so Netlify frontend can call this backend
+// Enable CORS so Netlify frontend can call this backend if needed
 app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
@@ -116,7 +118,7 @@ app.get('/api/pair', async (req, res) => {
         const code = await sock.requestPairingCode(phone);
         console.log('Generated pairing code:', code);
 
-        // Return code to user, DO NOT close socket so pairing can complete
+        // Return code to user, keep socket alive so pairing can complete
         res.json({ success: true, code });
 
         // Listen for successful link
