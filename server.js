@@ -21,7 +21,8 @@ const fetchLatestWaWebVersion = baileys.fetchLatestWaWebVersion || null;
 const {
     BOT_CONFIG,
     attachBotHandlers,
-    getPrefix
+    getPrefix,
+    getImagePayload
 } = require('./bot/index');
 
 const { loadCommands } = require('./bot/commands');
@@ -228,6 +229,7 @@ app.get('/api/user/bots', (req, res) => {
     res.json({ success: true, user: { email: user.email, name: user.name, picture: user.picture, bio: user.bio || '' }, slots: scan.slots, summary: scan.summary });
 });
 
+// ========== WELCOME MESSAGE WITH BOT IMAGE ==========
 async function sendWelcomeMessage(sock, phone, slotNum = 1) {
     try {
         const jid = `${phone}@s.whatsapp.net`;
@@ -240,8 +242,9 @@ async function sendWelcomeMessage(sock, phone, slotNum = 1) {
             usage: `${getPrefix()}menu`
         });
 
-        if (BOT_CONFIG.BOT_IMAGE_URL) {
-            await sock.sendMessage(jid, { image: { url: BOT_CONFIG.BOT_IMAGE_URL }, caption: text });
+        const payload = getImagePayload(BOT_CONFIG.BOT_IMAGE_URL);
+        if (payload) {
+            await sock.sendMessage(jid, { ...payload, caption: text });
         } else {
             await sock.sendMessage(jid, { text });
         }
