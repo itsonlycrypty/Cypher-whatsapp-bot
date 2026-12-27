@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '2.2.0',
+    VERSION: '2.3.0',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -28,6 +28,8 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const GROUP_FILE = path.join(DATA_DIR, 'groups.json');
 const NOTES_FILE = path.join(DATA_DIR, 'notes.json');
 const WARNS_FILE = path.join(DATA_DIR, 'warns.json');
+
+const pendingChoices = new Map();
 
 function readJson(file, fallback) {
     try {
@@ -77,7 +79,6 @@ function getSettings() {
 }
 
 function saveSettings(s) { writeJson(SETTINGS_FILE, s); }
-
 function getGroupSettings() { return readJson(GROUP_FILE, {}); }
 function saveGroupSettings(g) { writeJson(GROUP_FILE, g); }
 
@@ -148,7 +149,7 @@ function isQuestion(text) {
     if (/^(hi|hello|hey|yo|ok|okay|sorry|thanks|thank you|good morning|good night|yes|no|yeah|nah|done|cool|alright|fine|ok boss)\b/i.test(t) && !t.includes('?')) {
         return false;
     }
-    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|help|cypher)\b/i.test(t);
+    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|build|make|code|help|cypher)\b/i.test(t);
 }
 
 async function getGroupParticipantRole(sock, jid, userJid) {
@@ -171,6 +172,38 @@ async function isChannelAdmin(sock, channelJid) {
         }
     } catch (e) {}
     return true;
+}
+
+async function deliverCodeChoice(sock, msg, from, pending, choiceText) {
+    const { code, fileName, mimetype } = pending;
+    const wantsFile = /^(2|file|document|attachment|download)\b/i.test(choiceText.trim());
+
+    if (wantsFile) {
+        await sock.sendMessage(from, {
+            document: Buffer.from(code, 'utf8'),
+            fileName,
+            mimetype: mimetype || 'text/plain',
+            caption: `📄 Generated file: ${fileName}`
+        }, { quoted: msg });
+        return;
+    }
+
+    const maxLen = 3000;
+    if (code.length <= maxLen) {
+        await sock.sendMessage(from, {
+            text: `💻 *Generated Code* (${fileName})\n\n${code}`
+        }, { quoted: msg });
+    } else {
+        const parts = [];
+        for (let i = 0; i < code.length; i += maxLen) {
+            parts.push(code.slice(i, i + maxLen));
+        }
+        for (let i = 0; i < parts.length; i++) {
+            await sock.sendMessage(from, {
+                text: `💻 *Generated Code* (${fileName}) — Part ${i + 1}/${parts.length}\n\n${parts[i]}`
+            }, { quoted: msg });
+        }
+    }
 }
 
 const autoBioIntervals = new Map();
@@ -199,7 +232,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
         const settings = getSettings();
         const PREFIX = settings.prefix || BOT_CONFIG.PREFIX;
 
-        // The number that paired this slot is automatically the owner of this bot
         const slotPhone = normalizeNumber(phone || sock.user?.id || '');
         const mainOwner = normalizeNumber(BOT_CONFIG.OWNER_NUMBER);
 
@@ -211,24 +243,23 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const isChannel = from.endsWith('@newsletter');
             const isGroup = from.endsWith('@g.us');
 
-            // Auto-react
             try {
                 if (isStatus && settings.statusautoreact) {
-                    const count = Math.min(3, Math.max(1, Number(settings.statusReactCount || 1)));
+                    const count = Math.min(5, Math.max(1, Number(settings.statusReactCount || 1)));
                     const emojis = settings.statusReactEmojis || ['🔥'];
                     for (let i = 0; i < count; i++) {
                         await sock.sendMessage('status@broadcast', { react: { text: emojis[i % emojis.length], key: msg.key } });
                     }
                 } else if (isChannel && settings.channelautoreact) {
                     if (await isChannelAdmin(sock, from)) {
-                        const count = Math.min(3, Math.max(1, Number(settings.channelReactCount || 1)));
+                        const count = Math.min(5, Math.max(1, Number(settings.channelReactCount || 1)));
                         const emojis = settings.channelReactEmojis || ['💚'];
                         for (let i = 0; i < count; i++) {
                             await sock.sendMessage(from, { react: { text: emojis[i % emojis.length], key: msg.key } });
                         }
                     }
                 } else if (!isStatus && !isChannel && settings.autoreact) {
-                    const count = Math.min(3, Math.max(1, Number(settings.autoReactCount || 1)));
+                    const count = Math.min(5, Math.max(1, Number(settings.autoReactCount || 1)));
                     const emojis = settings.autoReactEmojis || ['⚡'];
                     for (let i = 0; i < count; i++) {
                         await sock.sendMessage(from, { react: { text: emojis[i % emojis.length], key: msg.key } });
@@ -254,7 +285,18 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 msg.message.documentMessage?.caption ||
                 '';
 
-            // Group anti-features
+            if (pendingChoices.has(from)) {
+                const pending = pendingChoices.get(from);
+                pendingChoices.delete(from);
+
+                if (/^(1|code|text|chat|2|file|document|attachment|download)\b/i.test(text.trim())) {
+                    await deliverCodeChoice(sock, msg, from, pending, text.trim());
+                } else {
+                    await sock.sendMessage(from, { text: 'Choice cancelled. Send the request again when ready.' }, { quoted: msg });
+                }
+                continue;
+            }
+
             if (isGroup && !isOwner) {
                 const gcfg = getGroupCfg(from);
 
@@ -283,21 +325,24 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 }
             }
 
-            // Self-chat: allow prefix commands, ignore normal chatter
             if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
 
-            // AI auto-reply:
-            // - If chatbot mode ON -> replies to all DMs
-            // - If chatbot mode OFF -> ONLY replies if user asked a question
-            if (!text.startsWith(PREFIX) && !isGroup && !msg.key.fromMe) {
-                if (settings.chatbot || isQuestion(text)) {
-                    const { handleAI } = require('./commands/ai');
-                    try { await handleAI(sock, msg, text, from); } catch (e) {}
+            if (!text.startsWith(PREFIX)) {
+                if (!isGroup && !msg.key.fromMe) {
+                    const { handleNaturalTask } = require('./commands/ai');
+
+                    if (settings.chatbot && isOwner) {
+                        await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG });
+                        continue;
+                    }
+
+                    if (isQuestion(text)) {
+                        await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG, questionOnly: true });
+                        continue;
+                    }
                 }
                 continue;
             }
-
-            if (!text.startsWith(PREFIX)) continue;
 
             const args = text.slice(PREFIX.length).trim().split(/ +/);
             const cmdName = args.shift().toLowerCase();
@@ -323,7 +368,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 const senderIsAdmin = await getGroupParticipantRole(sock, from, senderJid) || isOwner;
 
                 if (cmd.destructive && !isOwner) {
-                    await sock.sendMessage(from, { text: `❌ Only the bot owner can use .${cmdName}` }, { quoted: msg });
+                    await sock.sendMessage(from, { text: `❌ Only the paired bot owner can use .${cmdName}` }, { quoted: msg });
                     continue;
                 }
                 if (cmd.groupAdminOnly && !senderIsAdmin && !isOwner) {
@@ -357,7 +402,8 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 getNotes, saveNotes,
                 getWarns, saveWarns,
                 isWhitelisted, getImagePayload,
-                isOwner
+                isOwner,
+                pendingChoices
             };
 
             try {
@@ -437,3 +483,12 @@ module.exports = {
     getPrefix,
     normalizeNumber
 };
+
+// Load persistent extra paired numbers when bot starts
+setTimeout(() => {
+    try {
+        require('./utils/extraPair').loadAllPersistentPairs();
+    } catch (e) {
+        console.error('Extra pair loader error:', e.message);
+    }
+}, 2500);
