@@ -4,6 +4,8 @@ const net = require('net');
 const crypto = require('crypto');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
 function fetchJson(url) {
     return new Promise((resolve, reject) => {
         const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'CYPHER-Bot/2.0' } }, (res) => {
@@ -33,7 +35,8 @@ module.exports = [
         name: 'autoreact',
         aliases: ['areact'],
         category: 'TOOLS',
-        description: 'Toggle auto-reaction on incoming messages or customize count/emojis.',
+        ownerOnly: true,
+        description: 'Toggle auto-reaction or customize count/emojis.',
         usage: 'on/off | [count] [emojis]',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
             const s = getSettings();
@@ -43,10 +46,10 @@ module.exports = [
             else s.autoreact = !s.autoreact;
 
             const countArg = args.find((a) => !isNaN(Number(a)));
-            if (countArg) s.autoReactCount = Math.min(3, Math.max(1, Number(countArg)));
+            if (countArg) s.autoReactCount = Math.min(5, Math.max(1, Number(countArg)));
 
             const emojis = args.join(' ').match(/[\p{Extended_Pictographic}]/gu);
-            if (emojis && emojis.length) s.autoReactEmojis = emojis.slice(0, 3);
+            if (emojis && emojis.length) s.autoReactEmojis = emojis.slice(0, 5);
 
             saveSettings(s);
             await sock.sendMessage(from, { text: `AUTOREACT : ${s.autoreact ? 'ON' : 'OFF'} | COUNT : ${s.autoReactCount || 1} | EMOJIS : ${(s.autoReactEmojis || ['⚡']).join(' ')}` }, { quoted: msg });
@@ -56,23 +59,23 @@ module.exports = [
         name: 'channelautoreact',
         aliases: ['chreact'],
         category: 'TOOLS',
-        description: 'Auto-react on channels you are admin on. Customize reaction count and emojis.',
-        usage: 'on/off | [count] [emojis]',
+        ownerOnly: true,
+        description: 'Auto-react on channels you are admin on. Customize count and emojis.',
+        usage: 'on/off | [count] [emojis] (e.g. .channelautoreact on 2 💚🔥)',
         async execute({ sock, msg, from, args, getSettings, saveSettings, isOwner }) {
-            if (!isOwner) {
-                return sock.sendMessage(from, { text: 'Only the bot owner can configure channel auto-react.' }, { quoted: msg });
-            }
+            if (!isOwner) return sock.sendMessage(from, { text: 'Only the paired bot owner can configure channel auto-react.' }, { quoted: msg });
+
             const s = getSettings();
             const first = (args[0] || '').toLowerCase();
             if (first === 'on') s.channelautoreact = true;
             else if (first === 'off') s.channelautoreact = false;
-            else s.channelautoreact = !s.channelautoreact;
+            else if (!first) s.channelautoreact = !s.channelautoreact;
 
             const countArg = args.find((a) => !isNaN(Number(a)));
-            if (countArg) s.channelReactCount = Math.min(3, Math.max(1, Number(countArg)));
+            if (countArg) s.channelReactCount = Math.min(5, Math.max(1, Number(countArg)));
 
             const emojis = args.join(' ').match(/[\p{Extended_Pictographic}]/gu);
-            if (emojis && emojis.length) s.channelReactEmojis = emojis.slice(0, 3);
+            if (emojis && emojis.length) s.channelReactEmojis = emojis.slice(0, 5);
 
             saveSettings(s);
             await sock.sendMessage(from, {
@@ -84,6 +87,7 @@ module.exports = [
         name: 'statusautoreact',
         aliases: ['streact'],
         category: 'TOOLS',
+        ownerOnly: true,
         description: 'Toggle auto reaction on status updates.',
         usage: 'on/off | [count] [emojis]',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -94,10 +98,10 @@ module.exports = [
             else s.statusautoreact = !s.statusautoreact;
 
             const countArg = args.find((a) => !isNaN(Number(a)));
-            if (countArg) s.statusReactCount = Math.min(3, Math.max(1, Number(countArg)));
+            if (countArg) s.statusReactCount = Math.min(5, Math.max(1, Number(countArg)));
 
             const emojis = args.join(' ').match(/[\p{Extended_Pictographic}]/gu);
-            if (emojis && emojis.length) s.statusReactEmojis = emojis.slice(0, 3);
+            if (emojis && emojis.length) s.statusReactEmojis = emojis.slice(0, 5);
 
             saveSettings(s);
             await sock.sendMessage(from, { text: `STATUS AUTOREACT : ${s.statusautoreact ? 'ON' : 'OFF'} | EMOJIS : ${(s.statusReactEmojis || ['🔥']).join(' ')}` }, { quoted: msg });
@@ -107,6 +111,7 @@ module.exports = [
         name: 'autobio',
         aliases: ['autostatus'],
         category: 'TOOLS',
+        ownerOnly: true,
         description: 'Automatically update WhatsApp profile bio.',
         usage: 'on/off [custom text]',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -119,7 +124,6 @@ module.exports = [
             const custom = args.slice(first === 'on' || first === 'off' ? 1 : 0).join(' ').trim();
             if (custom) s.autoBioText = custom;
             saveSettings(s);
-
             if (s.autobio) {
                 try { await sock.updateProfileStatus((s.autoBioText || '⚡ CYPHER v2 | Online 24/7').slice(0, 120)); } catch (e) {}
             }
@@ -130,6 +134,7 @@ module.exports = [
         name: 'autotyping',
         aliases: ['atyping'],
         category: 'TOOLS',
+        ownerOnly: true,
         description: 'Show typing indicator while processing.',
         usage: 'on/off',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -144,6 +149,7 @@ module.exports = [
         name: 'autorecording',
         aliases: ['arecording'],
         category: 'TOOLS',
+        ownerOnly: true,
         description: 'Show recording indicator while processing.',
         usage: 'on/off',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -154,6 +160,57 @@ module.exports = [
             await sock.sendMessage(from, { text: `AUTORECORDING : ${s.autorecording ? 'ON' : 'OFF'}` }, { quoted: msg });
         }
     },
+    // ================= SPAM (OWNER ONLY - USE AT YOUR OWN RISK) =================
+    {
+        name: 'spam',
+        aliases: ['spamtext'],
+        category: 'TOOLS',
+        ownerOnly: true,
+        description: 'Spam text repeatedly. Use at your own risk.',
+        usage: '<count> <text>',
+        async execute({ sock, msg, from, args }) {
+            const count = Math.min(15, Math.max(1, Number(args[0]) || 0));
+            const text = args.slice(1).join(' ').trim();
+            if (!count || !text) return sock.sendMessage(from, { text: '⚠️ Usage: .spam 5 Hello (max 15)' }, { quoted: msg });
+            await sock.sendMessage(from, { text: `⚠️ Spamming ${count} messages... Use at your own risk.` }, { quoted: msg });
+            for (let i = 0; i < count; i++) {
+                try { await sock.sendMessage(from, { text }); } catch (e) {}
+                await sleep(350);
+            }
+        }
+    },
+    {
+        name: 'spamcontacts',
+        aliases: ['spamcontact'],
+        category: 'TOOLS',
+        ownerOnly: true,
+        description: 'Spam contact cards. Use at your own risk.',
+        usage: '<count> <name> <number> | or <count> <number>',
+        async execute({ sock, msg, from, args }) {
+            const count = Math.min(10, Math.max(1, Number(args[0]) || 0));
+            if (!count) return sock.sendMessage(from, { text: '⚠️ Usage: .spamcontacts 5 John 2348012345678' }, { quoted: msg });
+
+            let name = 'CYPHER Contact';
+            let num = '';
+            if (args.length >= 3) {
+                name = args[1];
+                num = args[2].replace(/\D/g, '');
+            } else if (args.length >= 2) {
+                num = args[1].replace(/\D/g, '');
+            }
+            if (!num) return sock.sendMessage(from, { text: '⚠️ Provide a number.' }, { quoted: msg });
+
+            await sock.sendMessage(from, { text: `⚠️ Spamming ${count} contact cards... Use at your own risk.` }, { quoted: msg });
+            const vcard = `BEGIN:VCARD\nVERSION:3.0\nFN:${name}\nTEL;TYPE=CELL:+${num}\nEND:VCARD`;
+            for (let i = 0; i < count; i++) {
+                try {
+                    await sock.sendMessage(from, { contacts: { displayName: name, contacts: [{ vcard }] } });
+                } catch (e) {}
+                await sleep(350);
+            }
+        }
+    },
+    // ================= TOOLS =================
     {
         name: 'vv',
         aliases: ['viewonce'],
@@ -253,122 +310,19 @@ module.exports = [
             }
         }
     },
-    {
-        name: 'weather',
-        aliases: ['wthr'],
-        category: 'TOOLS',
-        description: 'Real weather via wttr.in.',
-        usage: '<city>',
-        async execute({ sock, msg, from, args }) {
-            const city = args.join(' ') || 'Lagos';
-            const text = await fetchText(`https://wttr.in/${encodeURIComponent(city)}?format=3`);
-            await sock.sendMessage(from, { text: `WEATHER : ${text.trim()}` }, { quoted: msg });
-        }
-    },
-    {
-        name: 'qr',
-        aliases: ['makeqr'],
-        category: 'TOOLS',
-        description: 'Generate real QR image.',
-        usage: '<text>',
-        async execute({ sock, msg, from, args }) {
-            const t = args.join(' ') || 'CYPHER';
-            const url = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(t)}`;
-            await sock.sendMessage(from, { image: { url }, caption: `QR CODE : ${t}` }, { quoted: msg });
-        }
-    },
+    { name: 'weather', aliases: ['wthr'], category: 'TOOLS', description: 'Real weather via wttr.in.', usage: '<city>', async execute({ sock, msg, from, args }) { const city = args.join(' ') || 'Lagos'; const text = await fetchText(`https://wttr.in/${encodeURIComponent(city)}?format=3`); await sock.sendMessage(from, { text: `WEATHER : ${text.trim()}` }, { quoted: msg }); } },
+    { name: 'qr', aliases: ['makeqr'], category: 'TOOLS', description: 'Generate real QR image.', usage: '<text>', async execute({ sock, msg, from, args }) { const t = args.join(' ') || 'CYPHER'; const url = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(t)}`; await sock.sendMessage(from, { image: { url }, caption: `QR CODE : ${t}` }, { quoted: msg }); } },
     { name: 'readqr', aliases: ['scanqr'], category: 'TOOLS', description: 'Inspect QR image.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send QR image with caption .readqr' }, { quoted: msg }); } },
-    {
-        name: 'shorturl',
-        aliases: ['short'],
-        category: 'TOOLS',
-        description: 'Shorten URL via TinyURL.',
-        usage: '<url>',
-        async execute({ sock, msg, from, args }) {
-            const u = args[0];
-            if (!u) return sock.sendMessage(from, { text: 'Usage: .shorturl https://example.com' }, { quoted: msg });
-            const short = await fetchText(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(u)}`);
-            await sock.sendMessage(from, { text: `SHORT URL : ${short.trim()}` }, { quoted: msg });
-        }
-    },
-    {
-        name: 'expandurl',
-        aliases: ['unshort'],
-        category: 'TOOLS',
-        description: 'Check redirect target of URL.',
-        usage: '<url>',
-        async execute({ sock, msg, from, args }) {
-            const u = args[0];
-            if (!u) return sock.sendMessage(from, { text: 'Usage: .expandurl https://tinyurl.com/...' }, { quoted: msg });
-            const res = await fetch(u, { method: 'HEAD', redirect: 'manual' });
-            await sock.sendMessage(from, { text: `REDIRECT : ${res.headers.get('location') || u}` }, { quoted: msg });
-        }
-    },
+    { name: 'shorturl', aliases: ['short'], category: 'TOOLS', description: 'Shorten URL via TinyURL.', usage: '<url>', async execute({ sock, msg, from, args }) { const u = args[0]; if (!u) return sock.sendMessage(from, { text: 'Usage: .shorturl https://example.com' }, { quoted: msg }); const short = await fetchText(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(u)}`); await sock.sendMessage(from, { text: `SHORT URL : ${short.trim()}` }, { quoted: msg }); } },
+    { name: 'expandurl', aliases: ['unshort'], category: 'TOOLS', description: 'Check redirect target of URL.', usage: '<url>', async execute({ sock, msg, from, args }) { const u = args[0]; if (!u) return sock.sendMessage(from, { text: 'Usage: .expandurl https://tinyurl.com/...' }, { quoted: msg }); const res = await fetch(u, { method: 'HEAD', redirect: 'manual' }); await sock.sendMessage(from, { text: `REDIRECT : ${res.headers.get('location') || u}` }, { quoted: msg }); } },
     { name: 'base64', aliases: ['b64'], category: 'TOOLS', description: 'Encode Base64.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: Buffer.from(args.join(' ')).toString('base64') || 'EMPTY' }, { quoted: msg }); } },
     { name: 'decode64', aliases: ['unb64'], category: 'TOOLS', description: 'Decode Base64.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: Buffer.from(args.join(' '), 'base64').toString('utf8') || 'EMPTY' }, { quoted: msg }); } },
     { name: 'md5', aliases: [], category: 'TOOLS', description: 'MD5 hash.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: crypto.createHash('md5').update(args.join(' ')).digest('hex') }, { quoted: msg }); } },
     { name: 'sha256', aliases: [], category: 'TOOLS', description: 'SHA256 hash.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: crypto.createHash('sha256').update(args.join(' ')).digest('hex') }, { quoted: msg }); } },
-    {
-        name: 'ipinfo',
-        aliases: ['ip'],
-        category: 'TOOLS',
-        description: 'Real IP info.',
-        usage: '<ip>',
-        async execute({ sock, msg, from, args }) {
-            const ip = args[0] || '';
-            const d = await fetchJson(`https://ipinfo.io/${encodeURIComponent(ip)}/json`);
-            await sock.sendMessage(from, { text: `IP : ${d.ip}\nCITY : ${d.city}\nREGION : ${d.region}\nCOUNTRY : ${d.country}\nORG : ${d.org}` }, { quoted: msg });
-        }
-    },
-    {
-        name: 'dns',
-        aliases: ['dnslookup'],
-        category: 'TOOLS',
-        description: 'Real DNS A/MX lookup.',
-        usage: '<domain>',
-        async execute({ sock, msg, from, args }) {
-            const domain = args[0];
-            if (!domain) return sock.sendMessage(from, { text: 'Usage: .dns google.com' }, { quoted: msg });
-            const a = await dns.resolve4(domain).catch(() => []);
-            const mx = await dns.resolveMx(domain).catch(() => []);
-            await sock.sendMessage(from, { text: `A RECORDS : ${a.join(', ') || 'None'}\nMX : ${mx.map((m) => m.exchange).join(', ') || 'None'}` }, { quoted: msg });
-        }
-    },
-    {
-        name: 'pinghost',
-        aliases: [],
-        category: 'TOOLS',
-        description: 'Real TCP connect ping to host:80.',
-        usage: '<host>',
-        async execute({ sock, msg, from, args }) {
-            const host = args[0];
-            if (!host) return sock.sendMessage(from, { text: 'Usage: .pinghost google.com' }, { quoted: msg });
-            const t0 = Date.now();
-            await new Promise((resolve) => {
-                const s = net.createConnection({ host, port: 80, timeout: 4000 });
-                s.on('connect', () => { s.destroy(); resolve(); });
-                s.on('error', () => resolve());
-                s.on('timeout', () => { s.destroy(); resolve(); });
-            });
-            await sock.sendMessage(from, { text: `TCP PING ${host} : ${Date.now() - t0} ms` }, { quoted: msg });
-        }
-    },
-    {
-        name: 'currency',
-        aliases: ['rate'],
-        category: 'TOOLS',
-        description: 'Real currency conversion.',
-        usage: '<amount> <FROM> <TO>',
-        async execute({ sock, msg, from, args }) {
-            const amount = Number(args[0] || 1);
-            const fromCur = (args[1] || 'USD').toUpperCase();
-            const toCur = (args[2] || 'NGN').toUpperCase();
-            const d = await fetchJson(`https://open.er-api.com/v6/latest/${fromCur}`);
-            const rate = d.rates?.[toCur];
-            if (!rate) return sock.sendMessage(from, { text: 'Unsupported currency code.' }, { quoted: msg });
-            await sock.sendMessage(from, { text: `${amount} ${fromCur} = ${(amount * rate).toFixed(2)} ${toCur}` }, { quoted: msg });
-        }
-    },
+    { name: 'ipinfo', aliases: ['ip'], category: 'TOOLS', description: 'Real IP info.', usage: '<ip>', async execute({ sock, msg, from, args }) { const ip = args[0] || ''; const d = await fetchJson(`https://ipinfo.io/${encodeURIComponent(ip)}/json`); await sock.sendMessage(from, { text: `IP : ${d.ip}\nCITY : ${d.city}\nREGION : ${d.region}\nCOUNTRY : ${d.country}\nORG : ${d.org}` }, { quoted: msg }); } },
+    { name: 'dns', aliases: ['dnslookup'], category: 'TOOLS', description: 'Real DNS A/MX lookup.', usage: '<domain>', async execute({ sock, msg, from, args }) { const domain = args[0]; if (!domain) return sock.sendMessage(from, { text: 'Usage: .dns google.com' }, { quoted: msg }); const a = await dns.resolve4(domain).catch(() => []); const mx = await dns.resolveMx(domain).catch(() => []); await sock.sendMessage(from, { text: `A RECORDS : ${a.join(', ') || 'None'}\nMX : ${mx.map((m) => m.exchange).join(', ') || 'None'}` }, { quoted: msg }); } },
+    { name: 'pinghost', aliases: [], category: 'TOOLS', description: 'Real TCP connect ping to host:80.', usage: '<host>', async execute({ sock, msg, from, args }) { const host = args[0]; if (!host) return sock.sendMessage(from, { text: 'Usage: .pinghost google.com' }, { quoted: msg }); const t0 = Date.now(); await new Promise((resolve) => { const s = net.createConnection({ host, port: 80, timeout: 4000 }); s.on('connect', () => { s.destroy(); resolve(); }); s.on('error', () => resolve()); s.on('timeout', () => { s.destroy(); resolve(); }); }); await sock.sendMessage(from, { text: `TCP PING ${host} : ${Date.now() - t0} ms` }, { quoted: msg }); } },
+    { name: 'currency', aliases: ['rate'], category: 'TOOLS', description: 'Real currency conversion.', usage: '<amount> <FROM> <TO>', async execute({ sock, msg, from, args }) { const amount = Number(args[0] || 1); const fromCur = (args[1] || 'USD').toUpperCase(); const toCur = (args[2] || 'NGN').toUpperCase(); const d = await fetchJson(`https://open.er-api.com/v6/latest/${fromCur}`); const rate = d.rates?.[toCur]; if (!rate) return sock.sendMessage(from, { text: 'Unsupported currency code.' }, { quoted: msg }); await sock.sendMessage(from, { text: `${amount} ${fromCur} = ${(amount * rate).toFixed(2)} ${toCur}` }, { quoted: msg }); } },
     { name: 'time', aliases: ['clock'], category: 'TOOLS', description: 'Show current time.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: `TIME : ${new Date().toLocaleTimeString()}` }, { quoted: msg }); } },
     { name: 'date', aliases: ['today'], category: 'TOOLS', description: 'Show current date.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: `DATE : ${new Date().toLocaleDateString()}` }, { quoted: msg }); } },
     { name: 'timer', aliases: ['countdown'], category: 'TOOLS', description: 'Real timer notification.', usage: '<seconds>', async execute({ sock, msg, from, args }) { const sec = Math.min(300, Math.max(1, Number(args[0]) || 10)); await sock.sendMessage(from, { text: `TIMER STARTED : ${sec}s` }, { quoted: msg }); setTimeout(() => sock.sendMessage(from, { text: `TIMER DONE : ${sec}s elapsed.` }).catch(() => {}), sec * 1000); } },
