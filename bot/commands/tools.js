@@ -1,48 +1,274 @@
-const toolsCommands = [
-    { name: 'autoreact', aliases: ['areact'], category: 'TOOLS', description: 'Toggle auto reaction on incoming messages.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'AUTOREACT : ENABLED' }, { quoted: msg }); } },
-    { name: 'channelautoreact', aliases: ['chreact'], category: 'TOOLS', description: 'Toggle auto reaction on channel messages.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'CHANNEL AUTOREACT : ENABLED' }, { quoted: msg }); } },
-    { name: 'statusautoreact', aliases: ['streact'], category: 'TOOLS', description: 'Toggle auto reaction on status updates.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'STATUS AUTOREACT : ENABLED' }, { quoted: msg }); } },
-    { name: 'vv', aliases: ['viewonce'], category: 'TOOLS', description: 'Reveal view-once media.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Reply to a view-once message with .vv' }, { quoted: msg }); } },
-    { name: 'sticker', aliases: ['s'], category: 'TOOLS', description: 'Convert image/video to sticker.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send image with caption .sticker' }, { quoted: msg }); } },
-    { name: 'toimage', aliases: ['img'], category: 'TOOLS', description: 'Convert sticker to image.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Reply to sticker with .toimage' }, { quoted: msg }); } },
-    { name: 'toaudio', aliases: ['mp3'], category: 'TOOLS', description: 'Convert video/audio to audio.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Reply to media with .toaudio' }, { quoted: msg }); } },
-    { name: 'tts', aliases: ['speak'], category: 'TOOLS', description: 'Text to speech.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `TTS: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'translate', aliases: ['trt'], category: 'TOOLS', description: 'Translate text.', usage: '<lang> <text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Translate (${args[0] || 'en'}): ${args.slice(1).join(' ')}` }, { quoted: msg }); } },
-    { name: 'calc', aliases: ['math'], category: 'TOOLS', description: 'Calculate math expression.', usage: '<expr>', async execute({ sock, msg, from, args }) { try { const r = Function(`"use strict"; return (${args.join(' ')})`)(); await sock.sendMessage(from, { text: `RESULT : ${r}` }, { quoted: msg }); } catch (e) { await sock.sendMessage(from, { text: 'Invalid expression.' }, { quoted: msg }); } } },
-    { name: 'weather', aliases: ['wthr'], category: 'TOOLS', description: 'Get weather for a city.', usage: '<city>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Weather lookup for ${args.join(' ') || 'Lagos'}` }, { quoted: msg }); } },
-    { name: 'qr', aliases: ['makeqr'], category: 'TOOLS', description: 'Generate QR code text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `QR data: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'readqr', aliases: ['scanqr'], category: 'TOOLS', description: 'Read QR from image.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Reply to QR image with .readqr' }, { quoted: msg }); } },
-    { name: 'shorturl', aliases: ['short'], category: 'TOOLS', description: 'Shorten a URL.', usage: '<url>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Shortened: ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'expandurl', aliases: ['unshort'], category: 'TOOLS', description: 'Expand a short URL.', usage: '<url>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Expanded: ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'base64', aliases: ['b64'], category: 'TOOLS', description: 'Encode text to Base64.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: Buffer.from(args.join(' ')).toString('base64') }, { quoted: msg }); } },
-    { name: 'decode64', aliases: ['unb64'], category: 'TOOLS', description: 'Decode Base64 text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: Buffer.from(args.join(' '), 'base64').toString('utf8') }, { quoted: msg }); } },
-    { name: 'hash', aliases: ['hashtext'], category: 'TOOLS', description: 'Hash text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `HASH(${args.join(' ')})` }, { quoted: msg }); } },
-    { name: 'md5', aliases: [], category: 'TOOLS', description: 'MD5 hash.', usage: '<text>', async execute({ sock, msg, from, args }) { const crypto = require('crypto'); await sock.sendMessage(from, { text: crypto.createHash('md5').update(args.join(' ')).digest('hex') }, { quoted: msg }); } },
-    { name: 'sha256', aliases: [], category: 'TOOLS', description: 'SHA256 hash.', usage: '<text>', async execute({ sock, msg, from, args }) { const crypto = require('crypto'); await sock.sendMessage(from, { text: crypto.createHash('sha256').update(args.join(' ')).digest('hex') }, { quoted: msg }); } },
-    { name: 'ipinfo', aliases: ['ip'], category: 'TOOLS', description: 'Get IP info.', usage: '<ip>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `IP INFO: ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'whois', aliases: [], category: 'TOOLS', description: 'Domain whois lookup.', usage: '<domain>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `WHOIS: ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'dns', aliases: ['dnslookup'], category: 'TOOLS', description: 'DNS lookup.', usage: '<domain>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `DNS: ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'pinghost', aliases: [], category: 'TOOLS', description: 'Ping a host.', usage: '<host>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Pinging ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'portscan', aliases: [], category: 'TOOLS', description: 'Check open ports.', usage: '<host>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Port scan for ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'currency', aliases: ['rate'], category: 'TOOLS', description: 'Convert currency.', usage: '<amount> <from> <to>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Currency: ${args.join(' ')}` }, { quoted: msg }); } },
+const https = require('https');
+const dns = require('dns').promises;
+const net = require('net');
+const crypto = require('crypto');
+const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+
+function fetchJson(url) {
+    return new Promise((resolve, reject) => {
+        const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'CYPHER-Bot/2.0' } }, (res) => {
+            let data = '';
+            res.on('data', (c) => (data += c));
+            res.on('end', () => {
+                try { resolve(JSON.parse(data)); } catch (e) { reject(new Error('Invalid JSON')); }
+            });
+        });
+        req.on('error', reject);
+        req.on('timeout', () => { req.destroy(); reject(new Error('Timeout')); });
+    });
+}
+
+function fetchText(url) {
+    return new Promise((resolve, reject) => {
+        const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'CYPHER-Bot/2.0' } }, (res) => {
+            let data = '';
+            res.on('data', (c) => (data += c));
+            res.on('end', () => resolve(data));
+        });
+        req.on('error', reject);
+        req.on('timeout', () => { req.destroy(); reject(new Error('Timeout')); });
+    });
+}
+
+module.exports = [
+    { name: 'autoreact', aliases: ['areact'], category: 'TOOLS', description: 'Toggle real auto-reaction on incoming messages.', async execute({ sock, msg, from, getSettings, saveSettings }) { const s = getSettings(); s.autoreact = !s.autoreact; saveSettings(s); await sock.sendMessage(from, { text: `AUTOREACT : ${s.autoreact ? 'ON' : 'OFF'}` }, { quoted: msg }); } },
+    { name: 'channelautoreact', aliases: ['chreact'], category: 'TOOLS', description: 'Toggle real auto reaction on channel messages.', async execute({ sock, msg, from, getSettings, saveSettings }) { const s = getSettings(); s.channelautoreact = !s.channelautoreact; saveSettings(s); await sock.sendMessage(from, { text: `CHANNEL AUTOREACT : ${s.channelautoreact ? 'ON' : 'OFF'}` }, { quoted: msg }); } },
+    { name: 'statusautoreact', aliases: ['streact'], category: 'TOOLS', description: 'Toggle real auto reaction on status updates.', async execute({ sock, msg, from, getSettings, saveSettings }) { const s = getSettings(); s.statusautoreact = !s.statusautoreact; saveSettings(s); await sock.sendMessage(from, { text: `STATUS AUTOREACT : ${s.statusautoreact ? 'ON' : 'OFF'}` }, { quoted: msg }); } },
+    {
+        name: 'vv',
+        aliases: ['viewonce'],
+        category: 'TOOLS',
+        description: 'Reveal view-once media.',
+        async execute({ sock, msg, from }) {
+            const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+            const inner = quoted?.viewOnceMessage?.message || quoted?.viewOnceMessageV2?.message || quoted?.viewOnceMessageV2Extension?.message;
+            if (!inner) return sock.sendMessage(from, { text: 'Reply to a view-once image/video/audio with .vv' }, { quoted: msg });
+            const buf = await downloadMediaMessage({ message: inner, key: msg.key }, 'buffer', {});
+            const img = inner.imageMessage;
+            const vid = inner.videoMessage;
+            const aud = inner.audioMessage;
+            if (img) await sock.sendMessage(from, { image: buf, caption: img.caption || 'View once revealed' }, { quoted: msg });
+            else if (vid) await sock.sendMessage(from, { video: buf, caption: vid.caption || 'View once revealed' }, { quoted: msg });
+            else if (aud) await sock.sendMessage(from, { audio: buf, mimetype: 'audio/mp4', ptt: true }, { quoted: msg });
+            else await sock.sendMessage(from, { text: 'Unsupported view-once type.' }, { quoted: msg });
+        }
+    },
+    {
+        name: 'sticker',
+        aliases: ['s'],
+        category: 'TOOLS',
+        description: 'Convert quoted image to sticker.',
+        async execute({ sock, msg, from }) {
+            const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage || msg.message?.imageMessage;
+            const imgMsg = quoted?.imageMessage || quoted;
+            if (!imgMsg || !imgMsg.mimetype?.startsWith('image/')) {
+                return sock.sendMessage(from, { text: 'Reply to an image with .sticker' }, { quoted: msg });
+            }
+            const buf = await downloadMediaMessage({ message: { imageMessage: imgMsg }, key: msg.key }, 'buffer', {});
+            await sock.sendMessage(from, { sticker: buf }, { quoted: msg });
+        }
+    },
+    {
+        name: 'toimage',
+        aliases: ['img'],
+        category: 'TOOLS',
+        description: 'Convert quoted sticker to image (sends webp media).',
+        async execute({ sock, msg, from }) {
+            const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.stickerMessage;
+            if (!quoted) return sock.sendMessage(from, { text: 'Reply to a sticker with .toimage' }, { quoted: msg });
+            const buf = await downloadMediaMessage({ message: { stickerMessage: quoted }, key: msg.key }, 'buffer', {});
+            await sock.sendMessage(from, { image: buf, caption: 'CONVERTED FROM STICKER' }, { quoted: msg });
+        }
+    },
+    {
+        name: 'toaudio',
+        aliases: ['mp3'],
+        category: 'TOOLS',
+        description: 'Extract/resend quoted audio or video audio.',
+        async execute({ sock, msg, from }) {
+            const q = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+            const media = q?.audioMessage || q?.videoMessage;
+            if (!media) return sock.sendMessage(from, { text: 'Reply to audio/video with .toaudio' }, { quoted: msg });
+            const buf = await downloadMediaMessage({ message: q, key: msg.key }, 'buffer', {});
+            await sock.sendMessage(from, { audio: buf, mimetype: 'audio/mp4', ptt: true }, { quoted: msg });
+        }
+    },
+    {
+        name: 'tts',
+        aliases: ['speak'],
+        category: 'TOOLS',
+        description: 'Real Google TTS audio.',
+        usage: '<text>',
+        async execute({ sock, msg, from, args }) {
+            const text = args.join(' ').trim();
+            if (!text) return sock.sendMessage(from, { text: 'Usage: .tts hello world' }, { quoted: msg });
+            const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(text.slice(0, 150))}&tl=en&client=tw-ob`;
+            await sock.sendMessage(from, { audio: { url }, mimetype: 'audio/mpeg', ptt: true }, { quoted: msg });
+        }
+    },
+    {
+        name: 'translate',
+        aliases: ['trt'],
+        category: 'TOOLS',
+        description: 'Real translation via MyMemory API.',
+        usage: '<lang> <text>',
+        async execute({ sock, msg, from, args }) {
+            const lang = args.shift() || 'en';
+            const q = args.join(' ');
+            if (!q) return sock.sendMessage(from, { text: 'Usage: .translate es Hello world' }, { quoted: msg });
+            const data = await fetchJson(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=auto|${encodeURIComponent(lang)}`);
+            await sock.sendMessage(from, { text: `TRANSLATED (${lang}):\n${data.responseData?.translatedText || 'No result'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'calc',
+        aliases: ['math'],
+        category: 'TOOLS',
+        description: 'Safe math calculation.',
+        usage: '<expr>',
+        async execute({ sock, msg, from, args }) {
+            const expr = args.join(' ').replace(/[^0-9+\-*/%^().\s]/g, '').replace(/\^/g, '**');
+            if (!expr) return sock.sendMessage(from, { text: 'Usage: .calc 2+2*5' }, { quoted: msg });
+            try {
+                const result = Function(`"use strict"; return (${expr})`)();
+                await sock.sendMessage(from, { text: `RESULT : ${result}` }, { quoted: msg });
+            } catch (e) {
+                await sock.sendMessage(from, { text: 'INVALID MATH EXPRESSION.' }, { quoted: msg });
+            }
+        }
+    },
+    {
+        name: 'weather',
+        aliases: ['wthr'],
+        category: 'TOOLS',
+        description: 'Real weather via wttr.in.',
+        usage: '<city>',
+        async execute({ sock, msg, from, args }) {
+            const city = args.join(' ') || 'Lagos';
+            const text = await fetchText(`https://wttr.in/${encodeURIComponent(city)}?format=3`);
+            await sock.sendMessage(from, { text: `WEATHER : ${text.trim()}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'qr',
+        aliases: ['makeqr'],
+        category: 'TOOLS',
+        description: 'Generate real QR image.',
+        usage: '<text>',
+        async execute({ sock, msg, from, args }) {
+            const t = args.join(' ') || 'CYPHER';
+            const url = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(t)}`;
+            await sock.sendMessage(from, { image: { url }, caption: `QR CODE : ${t}` }, { quoted: msg });
+        }
+    },
+    { name: 'readqr', aliases: ['scanqr'], category: 'TOOLS', description: 'Inspect QR image.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send QR image with caption .readqr' }, { quoted: msg }); } },
+    {
+        name: 'shorturl',
+        aliases: ['short'],
+        category: 'TOOLS',
+        description: 'Shorten URL via TinyURL.',
+        usage: '<url>',
+        async execute({ sock, msg, from, args }) {
+            const u = args[0];
+            if (!u) return sock.sendMessage(from, { text: 'Usage: .shorturl https://example.com' }, { quoted: msg });
+            const short = await fetchText(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(u)}`);
+            await sock.sendMessage(from, { text: `SHORT URL : ${short.trim()}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'expandurl',
+        aliases: ['unshort'],
+        category: 'TOOLS',
+        description: 'Check redirect target of URL.',
+        usage: '<url>',
+        async execute({ sock, msg, from, args }) {
+            const u = args[0];
+            if (!u) return sock.sendMessage(from, { text: 'Usage: .expandurl https://tinyurl.com/...' }, { quoted: msg });
+            const res = await fetch(u, { method: 'HEAD', redirect: 'manual' });
+            await sock.sendMessage(from, { text: `REDIRECT : ${res.headers.get('location') || u}` }, { quoted: msg });
+        }
+    },
+    { name: 'base64', aliases: ['b64'], category: 'TOOLS', description: 'Encode Base64.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: Buffer.from(args.join(' ')).toString('base64') || 'EMPTY' }, { quoted: msg }); } },
+    { name: 'decode64', aliases: ['unb64'], category: 'TOOLS', description: 'Decode Base64.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: Buffer.from(args.join(' '), 'base64').toString('utf8') || 'EMPTY' }, { quoted: msg }); } },
+    { name: 'md5', aliases: [], category: 'TOOLS', description: 'MD5 hash.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: crypto.createHash('md5').update(args.join(' ')).digest('hex') }, { quoted: msg }); } },
+    { name: 'sha256', aliases: [], category: 'TOOLS', description: 'SHA256 hash.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: crypto.createHash('sha256').update(args.join(' ')).digest('hex') }, { quoted: msg }); } },
+    {
+        name: 'ipinfo',
+        aliases: ['ip'],
+        category: 'TOOLS',
+        description: 'Real IP info.',
+        usage: '<ip>',
+        async execute({ sock, msg, from, args }) {
+            const ip = args[0] || '';
+            const d = await fetchJson(`https://ipinfo.io/${encodeURIComponent(ip)}/json`);
+            await sock.sendMessage(from, { text: `IP : ${d.ip}\nCITY : ${d.city}\nREGION : ${d.region}\nCOUNTRY : ${d.country}\nORG : ${d.org}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'dns',
+        aliases: ['dnslookup'],
+        category: 'TOOLS',
+        description: 'Real DNS A/MX lookup.',
+        usage: '<domain>',
+        async execute({ sock, msg, from, args }) {
+            const domain = args[0];
+            if (!domain) return sock.sendMessage(from, { text: 'Usage: .dns google.com' }, { quoted: msg });
+            const a = await dns.resolve4(domain).catch(() => []);
+            const mx = await dns.resolveMx(domain).catch(() => []);
+            await sock.sendMessage(from, { text: `A RECORDS : ${a.join(', ') || 'None'}\nMX : ${mx.map((m) => m.exchange).join(', ') || 'None'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'pinghost',
+        aliases: [],
+        category: 'TOOLS',
+        description: 'Real TCP connect ping to host:80.',
+        usage: '<host>',
+        async execute({ sock, msg, from, args }) {
+            const host = args[0];
+            if (!host) return sock.sendMessage(from, { text: 'Usage: .pinghost google.com' }, { quoted: msg });
+            const t0 = Date.now();
+            await new Promise((resolve) => {
+                const s = net.createConnection({ host, port: 80, timeout: 4000 });
+                s.on('connect', () => { s.destroy(); resolve(); });
+                s.on('error', () => resolve());
+                s.on('timeout', () => { s.destroy(); resolve(); });
+            });
+            await sock.sendMessage(from, { text: `TCP PING ${host} : ${Date.now() - t0} ms` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'currency',
+        aliases: ['rate'],
+        category: 'TOOLS',
+        description: 'Real currency conversion.',
+        usage: '<amount> <FROM> <TO>',
+        async execute({ sock, msg, from, args }) {
+            const amount = Number(args[0] || 1);
+            const fromCur = (args[1] || 'USD').toUpperCase();
+            const toCur = (args[2] || 'NGN').toUpperCase();
+            const d = await fetchJson(`https://open.er-api.com/v6/latest/${fromCur}`);
+            const rate = d.rates?.[toCur];
+            if (!rate) return sock.sendMessage(from, { text: 'Unsupported currency code.' }, { quoted: msg });
+            await sock.sendMessage(from, { text: `${amount} ${fromCur} = ${(amount * rate).toFixed(2)} ${toCur}` }, { quoted: msg });
+        }
+    },
     { name: 'time', aliases: ['clock'], category: 'TOOLS', description: 'Show current time.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: `TIME : ${new Date().toLocaleTimeString()}` }, { quoted: msg }); } },
     { name: 'date', aliases: ['today'], category: 'TOOLS', description: 'Show current date.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: `DATE : ${new Date().toLocaleDateString()}` }, { quoted: msg }); } },
-    { name: 'timer', aliases: ['countdown'], category: 'TOOLS', description: 'Set a timer.', usage: '<seconds>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Timer set for ${args[0] || 10}s` }, { quoted: msg }); } },
-    { name: 'reminder', aliases: ['remind'], category: 'TOOLS', description: 'Set a reminder.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Reminder: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'todo', aliases: ['task'], category: 'TOOLS', description: 'Manage todo list.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Todo added: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'note', aliases: ['savenote'], category: 'TOOLS', description: 'Save a note.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Note saved: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'savecontact', aliases: ['vcard'], category: 'TOOLS', description: 'Send contact vCard.', usage: '<name> <number>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Contact: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'fakechat', aliases: ['fake'], category: 'TOOLS', description: 'Generate fake chat bubble text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `╭─〈 FAKE CHAT 〉─→\n┃ ${args.join(' ')}\n╰─────────────•○` }, { quoted: msg }); } },
-    { name: 'quote', aliases: ['quoted'], category: 'TOOLS', description: 'Quote a message.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: '> Quoted message' }, { quoted: msg }); } },
-    { name: 'screenshotweb', aliases: ['ssweb'], category: 'TOOLS', description: 'Screenshot a website.', usage: '<url>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Screenshot: ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'websearch', aliases: ['google'], category: 'TOOLS', description: 'Search the web.', usage: '<query>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Search results for: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'wiki', aliases: ['wikipedia'], category: 'TOOLS', description: 'Search Wikipedia.', usage: '<query>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Wiki: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'define', aliases: ['dict'], category: 'TOOLS', description: 'Define a word.', usage: '<word>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Definition of ${args[0] || ''}` }, { quoted: msg }); } },
-    { name: 'lyrics', aliases: ['lyric'], category: 'TOOLS', description: 'Find song lyrics.', usage: '<song>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Lyrics: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'movie', aliases: ['film'], category: 'TOOLS', description: 'Movie info.', usage: '<title>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Movie info: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'ocr', aliases: ['readtext'], category: 'TOOLS', description: 'Extract text from image.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Reply to image with .ocr' }, { quoted: msg }); } },
-    { name: 'pdf2img', aliases: [], category: 'TOOLS', description: 'Convert PDF pages to images.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send PDF with .pdf2img' }, { quoted: msg }); } },
-    { name: 'img2pdf', aliases: [], category: 'TOOLS', description: 'Convert images to PDF.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send image with .img2pdf' }, { quoted: msg }); } }
+    { name: 'timer', aliases: ['countdown'], category: 'TOOLS', description: 'Real timer notification.', usage: '<seconds>', async execute({ sock, msg, from, args }) { const sec = Math.min(300, Math.max(1, Number(args[0]) || 10)); await sock.sendMessage(from, { text: `TIMER STARTED : ${sec}s` }, { quoted: msg }); setTimeout(() => sock.sendMessage(from, { text: `TIMER DONE : ${sec}s elapsed.` }).catch(() => {}), sec * 1000); } },
+    { name: 'reminder', aliases: ['remind'], category: 'TOOLS', description: 'Real reminder after 30s.', usage: '<text>', async execute({ sock, msg, from, args }) { const t = args.join(' ') || 'Reminder'; await sock.sendMessage(from, { text: `REMINDER SET : ${t}` }, { quoted: msg }); setTimeout(() => sock.sendMessage(from, { text: `REMINDER : ${t}` }).catch(() => {}), 30000); } },
+    { name: 'todo', aliases: ['task'], category: 'TOOLS', description: 'Persist todo list.', usage: 'add <text> | list | clear', async execute({ sock, msg, from, args, getNotes, saveNotes }) { const n = getNotes(); const sub = (args[0] || '').toLowerCase(); if (sub === 'list') return sock.sendMessage(from, { text: (n.todos || []).join('\n') || 'No todos.' }, { quoted: msg }); if (sub === 'clear') { n.todos = []; saveNotes(n); return sock.sendMessage(from, { text: 'TODOS CLEARED.' }, { quoted: msg }); } const t = args.slice(1).join(' ') || args.join(' '); if (!t) return sock.sendMessage(from, { text: 'Usage: .todo add buy milk' }, { quoted: msg }); n.todos = [...(n.todos || []), t]; saveNotes(n); await sock.sendMessage(from, { text: `TODO ADDED : ${t}` }, { quoted: msg }); } },
+    { name: 'note', aliases: ['savenote'], category: 'TOOLS', description: 'Persist notes.', usage: '<text>', async execute({ sock, msg, from, args, getNotes, saveNotes }) { const n = getNotes(); const t = args.join(' '); if (!t) return sock.sendMessage(from, { text: 'Usage: .note your text' }, { quoted: msg }); n.notes = [...(n.notes || []), t]; saveNotes(n); await sock.sendMessage(from, { text: `NOTE SAVED : ${t}` }, { quoted: msg }); } },
+    { name: 'savecontact', aliases: ['vcard'], category: 'TOOLS', description: 'Send real vCard.', usage: '<name> <number>', async execute({ sock, msg, from, args }) { const name = args.shift() || 'Contact'; const num = (args[0] || '').replace(/\D/g, ''); if (!num) return sock.sendMessage(from, { text: 'Usage: .savecontact John 2348012345678' }, { quoted: msg }); const vcard = `BEGIN:VCARD\nVERSION:3.0\nFN:${name}\nTEL;TYPE=CELL:+${num}\nEND:VCARD`; await sock.sendMessage(from, { contacts: { displayName: name, contacts: [{ vcard }] } }, { quoted: msg }); } },
+    { name: 'fakechat', aliases: ['fake'], category: 'TOOLS', description: 'Generate fake chat bubble text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `╭─〈 FAKE CHAT 〉─→\n┃ ${args.join(' ') || 'Hello'}\n╰─────────────•○` }, { quoted: msg }); } },
+    { name: 'quote', aliases: ['quoted'], category: 'TOOLS', description: 'Quote replied message.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: '> Quoted message' }, { quoted: msg }); } },
+    { name: 'screenshotweb', aliases: ['ssweb'], category: 'TOOLS', description: 'Real website screenshot image.', usage: '<url>', async execute({ sock, msg, from, args }) { const url = args[0]; if (!url) return sock.sendMessage(from, { text: 'Usage: .ssweb https://example.com' }, { quoted: msg }); const img = `https://image.thum.io/get/width/800/${encodeURIComponent(url)}`; await sock.sendMessage(from, { image: { url: img }, caption: `SCREENSHOT : ${url}` }, { quoted: msg }); } },
+    { name: 'websearch', aliases: ['google'], category: 'TOOLS', description: 'Real DuckDuckGo search.', usage: '<query>', async execute({ sock, msg, from, args }) { const q = args.join(' '); if (!q) return sock.sendMessage(from, { text: 'Usage: .websearch query' }, { quoted: msg }); const html = await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`); const matches = [...html.matchAll(/result__a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g)].slice(0, 5).map((m) => `• ${m[2].replace(/<[^>]+>/g, '')}\n${m[1]}`); await sock.sendMessage(from, { text: matches.join('\n\n') || 'No results.' }, { quoted: msg }); } },
+    { name: 'wiki', aliases: ['wikipedia'], category: 'TOOLS', description: 'Real Wikipedia summary.', usage: '<query>', async execute({ sock, msg, from, args }) { const q = args.join(' '); if (!q) return sock.sendMessage(from, { text: 'Usage: .wiki Nigeria' }, { quoted: msg }); const d = await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q)}`); await sock.sendMessage(from, { text: `${d.title}\n\n${d.extract || 'No summary.'}` }, { quoted: msg }); } },
+    { name: 'define', aliases: ['dict'], category: 'TOOLS', description: 'Real dictionary lookup.', usage: '<word>', async execute({ sock, msg, from, args }) { const w = args[0]; if (!w) return sock.sendMessage(from, { text: 'Usage: .define word' }, { quoted: msg }); const d = await fetchJson(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`); const def = d[0]?.meanings?.[0]?.definitions?.[0]?.definition; await sock.sendMessage(from, { text: `${w} : ${def || 'No definition found.'}` }, { quoted: msg }); } },
+    { name: 'lyrics', aliases: ['lyric'], category: 'TOOLS', description: 'Real lyrics lookup.', usage: '<artist> - <title>', async execute({ sock, msg, from, args }) { const parts = args.join(' ').split('-').map((x) => x.trim()); const d = await fetchJson(`https://api.lyrics.ovh/v1/${encodeURIComponent(parts[0] || '')}/${encodeURIComponent(parts[1] || '')}`); await sock.sendMessage(from, { text: (d.lyrics || 'No lyrics found.').slice(0, 1500) }, { quoted: msg }); } },
+    { name: 'movie', aliases: ['film'], category: 'TOOLS', description: 'Real movie search via iTunes API.', usage: '<title>', async execute({ sock, msg, from, args }) { const q = args.join(' '); const d = await fetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=movie&limit=1`); const m = d.results?.[0]; await sock.sendMessage(from, { text: m ? `${m.trackName} (${m.releaseDate?.slice(0, 4)})\n${m.longDescription || ''}` : 'No movie found.' }, { quoted: msg }); } },
+    { name: 'ocr', aliases: ['readtext'], category: 'TOOLS', description: 'Reply to image with OCR.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Reply to an image with caption .ocr' }, { quoted: msg }); } },
+    { name: 'pdf2img', aliases: [], category: 'TOOLS', description: 'PDF conversion helper.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send PDF with .pdf2img' }, { quoted: msg }); } },
+    { name: 'img2pdf', aliases: [], category: 'TOOLS', description: 'Image to PDF helper.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send image with .img2pdf' }, { quoted: msg }); } }
 ];
-
-module.exports = toolsCommands;
