@@ -17,8 +17,8 @@ const BOT_CONFIG = {
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
     PREFIX: '.',
-    // Put your bot image URL or local file path here:
-    BOT_IMAGE_URL: '',
+    // Local bot image uploaded in public/bot.jpg
+    BOT_IMAGE_URL: './public/bot.jpg',
     START_TIME: Date.now()
 };
 
@@ -126,6 +126,33 @@ function isWhitelisted(number) {
     const clean = String(number || '').replace(/\D/g, '');
     const s = getSettings();
     return clean === BOT_CONFIG.OWNER_NUMBER || (s.whitelist || []).includes(clean);
+}
+
+// ================= LOCAL/URL IMAGE HELPER =================
+function getImagePayload(imagePathOrUrl) {
+    if (!imagePathOrUrl) return null;
+
+    if (/^https?:\/\//i.test(imagePathOrUrl)) {
+        return { image: { url: imagePathOrUrl } };
+    }
+
+    const clean = imagePathOrUrl.replace(/^\.\//, '');
+    const candidates = [
+        path.isAbsolute(imagePathOrUrl) ? imagePathOrUrl : null,
+        path.join(__dirname, '..', clean),
+        path.join(__dirname, '..', 'public', path.basename(clean)),
+        path.join(process.cwd(), clean)
+    ].filter(Boolean);
+
+    for (const filePath of candidates) {
+        if (fs.existsSync(filePath)) {
+            try {
+                return { image: fs.readFileSync(filePath) };
+            } catch (e) {}
+        }
+    }
+
+    return null;
 }
 
 // ================= MESSAGE HANDLER =================
@@ -265,7 +292,8 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 saveNotes,
                 getWarns,
                 saveWarns,
-                isWhitelisted
+                isWhitelisted,
+                getImagePayload
             };
 
             try {
@@ -348,6 +376,7 @@ module.exports = {
     BOT_CONFIG,
     attachBotHandlers,
     startBot,
+    getImagePayload,
     getSettings,
     saveSettings,
     getGroupCfg,
