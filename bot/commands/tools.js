@@ -72,7 +72,7 @@ module.exports = [
         name: 'toimage',
         aliases: ['img'],
         category: 'TOOLS',
-        description: 'Convert quoted sticker to image (sends webp media).',
+        description: 'Convert quoted sticker to image.',
         async execute({ sock, msg, from }) {
             const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.stickerMessage;
             if (!quoted) return sock.sendMessage(from, { text: 'Reply to a sticker with .toimage' }, { quoted: msg });
