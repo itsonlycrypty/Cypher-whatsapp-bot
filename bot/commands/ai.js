@@ -1,13 +1,49 @@
 const { BOT_CONFIG } = require('../index');
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
+
+const PREFERRED_MODELS = [
+    'llama-3.3-70b-versatile',
+    'llama3-8b-8192',
+    'gemma2-9b-it',
+    'mixtral-8x7b-32768',
+    'deepseek-r1-distill-llama-70b',
+    'llama-3.1-8b-instant'
+];
+
+let cachedValidModels = null;
+
+async function getWorkingModels(apiKey) {
+    if (cachedValidModels && cachedValidModels.length) return cachedValidModels;
+
+    try {
+        const res = await fetch(GROQ_MODELS_URL, {
+            headers: { Authorization: `Bearer ${apiKey}` }
+        });
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.data)) {
+            const ids = data.data
+                .map((m) => m.id)
+                .filter((id) => !/whisper|tts|guard|vision/i.test(id));
+
+            const sorted = [
+                ...PREFERRED_MODELS.filter((m) => ids.includes(m)),
+                ...ids.filter((m) => !PREFERRED_MODELS.includes(m))
+            ];
+            if (sorted.length) {
+                cachedValidModels = sorted;
+                return sorted;
+            }
+        }
+    } catch (e) {}
+
+    return PREFERRED_MODELS;
+}
 
 async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, witty WhatsApp assistant created by Crypty. Keep replies clear, concise, and under 150 words unless asked for more.', maxTokens = 350) {
     const apiKey = process.env.GROQ_API_KEY || BOT_CONFIG.GROQ_API_KEY;
-    const models = [
-        process.env.GROQ_MODEL || BOT_CONFIG.GROQ_MODEL || 'llama-3.3-70b-versatile',
-        BOT_CONFIG.GROQ_FALLBACK_MODEL || 'llama-3.1-8b-instant'
-    ];
+    const models = await getWorkingModels(apiKey);
 
     let lastError = 'Groq request failed';
 
@@ -32,7 +68,12 @@ async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, wit
 
             const data = await res.json();
             if (!res.ok) {
-                lastError = data?.error?.message || `HTTP ${res.status}`;
+                const errMsg = data?.error?.message || `HTTP ${res.status}`;
+                lastError = errMsg;
+                // If model is invalid/decommissioned, try next
+                if (/does not exist|decommissioned|not have access|model_not_found/i.test(errMsg)) {
+                    continue;
+                }
                 continue;
             }
 
@@ -50,15 +91,14 @@ async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, wit
 async function handleAI(sock, msg, text, from) {
     const clean = (text || '').trim();
     if (!clean) return;
-
-    // Optional media prompt support: if someone sends image/video with caption
     const prompt = clean.startsWith('ai ') ? clean.slice(3).trim() : clean;
 
     try {
         const answer = await askGroq(prompt);
         await sock.sendMessage(from, { text: `AI : ${answer.slice(0, 1800)}` }, { quoted: msg });
     } catch (e) {
-        await sock.sendMessage(from, { text: `AI ERROR : ${e.message}` }, { quoted: msg });
+        // Silent fail for auto-replies so it doesn't spam errors
+        console.error('Auto-AI error:', e.message);
     }
 }
 
@@ -78,6 +118,25 @@ module.exports = [
             } catch (e) {
                 await sock.sendMessage(from, { text: `AI ERROR : ${e.message}` }, { quoted: msg });
             }
+        }
+    },
+    {
+        name: 'chatbot',
+        aliases: ['ai-chat', 'autochat'],
+        category: 'AI',
+        description: 'Turn AI auto-reply chat bot mode ON/OFF.',
+        usage: 'on | off',
+        async execute({ sock, msg, from, args, getSettings, saveSettings, isWhitelisted, senderNumber, OWNER_NUMBER }) {
+            if (!isWhitelisted(senderNumber) && senderNumber !== OWNER_NUMBER) {
+                return sock.sendMessage(from, { text: 'Only the bot owner can toggle chatbot mode.' }, { quoted: msg });
+            }
+            const sub = (args[0] || '').toLowerCase();
+            const s = getSettings();
+            if (sub === 'on') s.chatbot = true;
+            else if (sub === 'off') s.chatbot = false;
+            else s.chatbot = !s.chatbot;
+            saveSettings(s);
+            await sock.sendMessage(from, { text: `CHATBOT MODE : ${s.chatbot ? 'ON (replies to all DMs)' : 'OFF (only answers direct questions)'}` }, { quoted: msg });
         }
     },
     {
