@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const pino = require('pino');
 const {
     makeWASocket,
@@ -9,7 +8,6 @@ const {
     DisconnectReason
 } = require('@whiskeysockets/baileys');
 
-// ================= CENTRAL BOT CONFIG =================
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
     VERSION: '2.1.0',
@@ -20,7 +18,6 @@ const BOT_CONFIG = {
     BOT_IMAGE_URL: './public/bot.jpg',
     GROQ_API_KEY: process.env.GROQ_API_KEY || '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',
     GROQ_MODEL: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
-    GROQ_FALLBACK_MODEL: 'llama-3.1-8b-instant',
     START_TIME: Date.now()
 };
 
@@ -45,9 +42,7 @@ function readJson(file, fallback) {
 }
 
 function writeJson(file, data) {
-    try {
-        fs.writeFileSync(file, JSON.stringify(data, null, 2));
-    } catch (e) {}
+    try { fs.writeFileSync(file, JSON.stringify(data, null, 2)); } catch (e) {}
 }
 
 function getSettings() {
@@ -56,24 +51,28 @@ function getSettings() {
         botName: BOT_CONFIG.BOT_NAME,
         ownerName: BOT_CONFIG.OWNER_NAME,
         autoreact: false,
+        autoReactEmojis: ['⚡'],
+        autoReactCount: 1,
         channelautoreact: false,
+        channelReactEmojis: ['💚'],
+        channelReactCount: 1,
         statusautoreact: false,
+        statusReactEmojis: ['🔥'],
+        statusReactCount: 1,
+        chatbot: false,
+        autobio: false,
+        autoBioText: '',
+        autotyping: false,
+        autorecording: false,
         maintenance: false,
         whitelist: [BOT_CONFIG.OWNER_NUMBER]
     });
 }
 
-function saveSettings(s) {
-    writeJson(SETTINGS_FILE, s);
-}
+function saveSettings(s) { writeJson(SETTINGS_FILE, s); }
 
-function getGroupSettings() {
-    return readJson(GROUP_FILE, {});
-}
-
-function saveGroupSettings(g) {
-    writeJson(GROUP_FILE, g);
-}
+function getGroupSettings() { return readJson(GROUP_FILE, {}); }
+function saveGroupSettings(g) { writeJson(GROUP_FILE, g); }
 
 function getGroupCfg(jid) {
     const all = getGroupSettings();
@@ -103,21 +102,10 @@ function setGroupCfg(jid, patch) {
     return all[jid];
 }
 
-function getNotes() {
-    return readJson(NOTES_FILE, {});
-}
-
-function saveNotes(n) {
-    writeJson(NOTES_FILE, n);
-}
-
-function getWarns() {
-    return readJson(WARNS_FILE, {});
-}
-
-function saveWarns(w) {
-    writeJson(WARNS_FILE, w);
-}
+function getNotes() { return readJson(NOTES_FILE, {}); }
+function saveNotes(n) { writeJson(NOTES_FILE, n); }
+function getWarns() { return readJson(WARNS_FILE, {}); }
+function saveWarns(w) { writeJson(WARNS_FILE, w); }
 
 function getPrefix() {
     const s = getSettings();
@@ -130,13 +118,9 @@ function isWhitelisted(number) {
     return clean === BOT_CONFIG.OWNER_NUMBER || (s.whitelist || []).includes(clean);
 }
 
-// ================= LOCAL/URL IMAGE HELPER =================
 function getImagePayload(imagePathOrUrl) {
     if (!imagePathOrUrl) return null;
-
-    if (/^https?:\/\//i.test(imagePathOrUrl)) {
-        return { image: { url: imagePathOrUrl } };
-    }
+    if (/^https?:\/\//i.test(imagePathOrUrl)) return { image: { url: imagePathOrUrl } };
 
     const clean = imagePathOrUrl.replace(/^\.\//, '');
     const candidates = [
@@ -148,18 +132,64 @@ function getImagePayload(imagePathOrUrl) {
 
     for (const filePath of candidates) {
         if (fs.existsSync(filePath)) {
-            try {
-                return { image: fs.readFileSync(filePath) };
-            } catch (e) {}
+            try { return { image: fs.readFileSync(filePath) }; } catch (e) {}
         }
     }
-
     return null;
 }
 
-// ================= MESSAGE HANDLER =================
+function isQuestion(text) {
+    const t = (text || '').trim();
+    if (!t) return false;
+    if (t.endsWith('?')) return true;
+    if (/^(hi|hello|hey|yo|ok|okay|sorry|thanks|thank you|good morning|good night|yes|no|yeah|nah|done|cool)\b/i.test(t) && !t.includes('?')) return false;
+    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|help|cypher)\b/i.test(t);
+}
+
+async function getGroupParticipantRole(sock, jid, userJid) {
+    try {
+        const meta = await sock.groupMetadata(jid);
+        const clean = (userJid || '').split('@')[0].split(':')[0];
+        const p = meta.participants.find((x) => x.id.split('@')[0].split(':')[0] === clean);
+        return p?.admin === 'admin' || p?.admin === 'superadmin';
+    } catch (e) {
+        return false;
+    }
+}
+
+async function isChannelAdmin(sock, channelJid) {
+    try {
+        if (typeof sock.newsletterMetadata === 'function') {
+            const meta = await sock.newsletterMetadata(channelJid, 'GUEST');
+            const role = meta?.viewer_metadata?.role || meta?.viewerMetadata?.role;
+            return role === 'ADMIN' || role === 'OWNER';
+        }
+    } catch (e) {}
+    return true;
+}
+
+// Auto-bio loop per bot
+const autoBioIntervals = new Map();
+
+function startAutoBio(sock, botId) {
+    if (autoBioIntervals.has(botId)) {
+        clearInterval(autoBioIntervals.get(botId));
+    }
+    const interval = setInterval(async () => {
+        const s = getSettings();
+        if (!s.autobio) return;
+        try {
+            const up = Math.floor((Date.now() - BOT_CONFIG.START_TIME) / 1000);
+            const bio = s.autoBioText || `⚡ CYPHER v2 | Online 24/7 | ${up}s`;
+            await sock.updateProfileStatus(bio.slice(0, 120));
+        } catch (e) {}
+    }, 60000);
+    autoBioIntervals.set(botId, interval);
+}
+
 function attachBotHandlers(sock, botId, slotNum, phone) {
     const { loadCommands } = require('./commands');
+    startAutoBio(sock, botId);
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (type !== 'notify') return;
@@ -175,20 +205,28 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const isChannel = from.endsWith('@newsletter');
             const isGroup = from.endsWith('@g.us');
 
-            // Auto-react features
+            // Auto-react (DM / Group / Status / Channel with admin check)
             try {
                 if (isStatus && settings.statusautoreact) {
-                    await sock.sendMessage('status@broadcast', {
-                        react: { text: '🔥', key: msg.key }
-                    });
+                    const count = Math.min(3, Math.max(1, Number(settings.statusReactCount || 1)));
+                    const emojis = (settings.statusReactEmojis || ['🔥']);
+                    for (let i = 0; i < count; i++) {
+                        await sock.sendMessage('status@broadcast', { react: { text: emojis[i % emojis.length], key: msg.key } });
+                    }
                 } else if (isChannel && settings.channelautoreact) {
-                    await sock.sendMessage(from, {
-                        react: { text: '💚', key: msg.key }
-                    });
+                    if (await isChannelAdmin(sock, from)) {
+                        const count = Math.min(3, Math.max(1, Number(settings.channelReactCount || 1)));
+                        const emojis = (settings.channelReactEmojis || ['💚']);
+                        for (let i = 0; i < count; i++) {
+                            await sock.sendMessage(from, { react: { text: emojis[i % emojis.length], key: msg.key } });
+                        }
+                    }
                 } else if (!isStatus && !isChannel && settings.autoreact) {
-                    await sock.sendMessage(from, {
-                        react: { text: '⚡', key: msg.key }
-                    });
+                    const count = Math.min(3, Math.max(1, Number(settings.autoReactCount || 1)));
+                    const emojis = (settings.autoReactEmojis || ['⚡']);
+                    for (let i = 0; i < count; i++) {
+                        await sock.sendMessage(from, { react: { text: emojis[i % emojis.length], key: msg.key } });
+                    }
                 }
             } catch (e) {}
 
@@ -196,6 +234,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
 
             const sender = msg.key.participant || msg.key.remoteJid;
             const senderNumber = sender.split('@')[0];
+            const isOwner = senderNumber === BOT_CONFIG.OWNER_NUMBER || isWhitelisted(senderNumber);
 
             const text =
                 msg.message.conversation ||
@@ -212,22 +251,16 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 if (gcfg.antilink && /chat\.whatsapp\.com|wa\.me|http:\/\/|https:\/\//i.test(text)) {
                     try {
                         await sock.sendMessage(from, { delete: msg.key });
-                        await sock.sendMessage(from, {
-                            text: `@${senderNumber} links are not allowed here.`,
-                            mentions: [sender]
-                        });
+                        await sock.sendMessage(from, { text: `@${senderNumber} links are not allowed here.`, mentions: [sender] });
                         continue;
                     } catch (e) {}
                 }
-
                 if (gcfg.antisticker && msg.message.stickerMessage) {
                     try { await sock.sendMessage(from, { delete: msg.key }); continue; } catch (e) {}
                 }
-
                 if (gcfg.antimedia && (msg.message.imageMessage || msg.message.videoMessage || msg.message.documentMessage)) {
                     try { await sock.sendMessage(from, { delete: msg.key }); continue; } catch (e) {}
                 }
-
                 if (gcfg.antitoxic && /\b(fuck|shit|bitch|idiot|stupid|asshole)\b/i.test(text)) {
                     try {
                         await sock.sendMessage(from, { delete: msg.key });
@@ -235,19 +268,20 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                         continue;
                     } catch (e) {}
                 }
-
                 if (gcfg.antitag && (text.match(/@\d+/g) || []).length > 4) {
                     try { await sock.sendMessage(from, { delete: msg.key }); continue; } catch (e) {}
                 }
             }
 
-            // Self-chat: allow prefix commands, ignore normal chatter (prevents AI loop)
+            // Self-chat: allow prefix commands, ignore normal chatter
             if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
 
-            // Handle AI / non-prefix private messages from other users
+            // AI auto-reply: ONLY if chatbot mode is ON, OR if it's a direct question
             if (!text.startsWith(PREFIX) && !isGroup && !msg.key.fromMe) {
-                const { handleAI } = require('./commands/ai');
-                try { await handleAI(sock, msg, text, from); } catch (e) {}
+                if (settings.chatbot || isQuestion(text)) {
+                    const { handleAI } = require('./commands/ai');
+                    try { await handleAI(sock, msg, text, from); } catch (e) {}
+                }
                 continue;
             }
 
@@ -261,24 +295,46 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const cmd = commands.get(cmdName);
             if (!cmd) continue;
 
-            // Maintenance mode blocks non-owner commands
-            if (settings.maintenance && senderNumber !== BOT_CONFIG.OWNER_NUMBER && !['ping', 'owner', 'alive'].includes(cmdName)) {
+            // Maintenance mode
+            if (settings.maintenance && !isOwner && !['ping', 'owner', 'alive'].includes(cmdName)) {
                 await sock.sendMessage(from, { text: 'Bot is under maintenance. Try again later.' }, { quoted: msg });
                 continue;
             }
 
+            // Permissions: Owner, Group Admin, Bot Admin
+            if (cmd.ownerOnly && !isOwner) {
+                await sock.sendMessage(from, { text: `❌ Owner only command (.${cmdName})` }, { quoted: msg });
+                continue;
+            }
+
+            if (isGroup && (cmd.groupAdminOnly || cmd.botAdminRequired || cmd.destructive)) {
+                const botJid = (sock.user?.id || '').replace(/:\d+/, '') + '@s.whatsapp.net';
+                const botIsAdmin = await getGroupParticipantRole(sock, from, botJid);
+                const senderIsAdmin = await getGroupParticipantRole(sock, from, sender);
+
+                if (cmd.destructive && !isOwner) {
+                    await sock.sendMessage(from, { text: `❌ Only the bot owner can use .${cmdName}` }, { quoted: msg });
+                    continue;
+                }
+                if (cmd.groupAdminOnly && !senderIsAdmin && !isOwner) {
+                    await sock.sendMessage(from, { text: `❌ Group admins only (.${cmdName})` }, { quoted: msg });
+                    continue;
+                }
+                if (cmd.botAdminRequired && !botIsAdmin) {
+                    await sock.sendMessage(from, { text: `❌ Bot must be a group admin to run .${cmdName}` }, { quoted: msg });
+                    continue;
+                }
+            }
+
+            // Typing / Recording presence
+            try {
+                if (settings.autotyping) await sock.sendPresenceUpdate('composing', from);
+                else if (settings.autorecording) await sock.sendPresenceUpdate('recording', from);
+            } catch (e) {}
+
             const ctx = {
-                sock,
-                msg,
-                from,
-                sender,
-                senderNumber,
-                args,
-                text,
-                PREFIX,
-                BOT_ID: botId,
-                SLOT: slotNum,
-                BOT_CONFIG,
+                sock, msg, from, sender, senderNumber, args, text, PREFIX,
+                BOT_ID: botId, SLOT: slotNum, BOT_CONFIG,
                 BOT_NAME: settings.botName || BOT_CONFIG.BOT_NAME,
                 OWNER_NAME: settings.ownerName || BOT_CONFIG.OWNER_NAME,
                 DEVELOPER: BOT_CONFIG.DEVELOPER,
@@ -286,52 +342,39 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 VERSION: BOT_CONFIG.VERSION,
                 START_TIME: BOT_CONFIG.START_TIME,
                 commands,
-                getSettings,
-                saveSettings,
-                getGroupCfg,
-                setGroupCfg,
-                getNotes,
-                saveNotes,
-                getWarns,
-                saveWarns,
-                isWhitelisted,
-                getImagePayload
+                getSettings, saveSettings,
+                getGroupCfg, setGroupCfg,
+                getNotes, saveNotes,
+                getWarns, saveWarns,
+                isWhitelisted, getImagePayload
             };
 
             try {
                 await cmd.execute(ctx);
             } catch (err) {
                 console.error(`[Slot ${slotNum}] Command ${cmdName} error:`, err.message);
-                await sock.sendMessage(from, {
-                    text: `Error running .${cmdName}: ${err.message}`
-                }, { quoted: msg });
+                await sock.sendMessage(from, { text: `Error running .${cmdName}: ${err.message}` }, { quoted: msg });
+            } finally {
+                try { await sock.sendPresenceUpdate('paused', from); } catch (e) {}
             }
         }
     });
 
-    // Group participant join/leave welcome & goodbye
     sock.ev.on('group-participants.update', async (update) => {
         try {
             const { id, participants, action } = update;
             const gcfg = getGroupCfg(id);
             let meta;
             try { meta = await sock.groupMetadata(id); } catch (e) { return; }
-
             for (const p of participants) {
                 const jid = typeof p === 'string' ? p : p.id;
                 const num = jid.split('@')[0];
-
                 if (action === 'add' && gcfg.welcome) {
-                    const caption = (gcfg.welcomeText || 'Welcome @user to @group!')
-                        .replace('@user', `@${num}`)
-                        .replace('@group', meta.subject || '');
+                    const caption = (gcfg.welcomeText || 'Welcome @user to @group!').replace('@user', `@${num}`).replace('@group', meta.subject || '');
                     await sock.sendMessage(id, { text: caption, mentions: [jid] });
                 }
-
                 if (action === 'remove' && gcfg.goodbye) {
-                    const caption = (gcfg.goodbyeText || 'Goodbye @user!')
-                        .replace('@user', `@${num}`)
-                        .replace('@group', meta.subject || '');
+                    const caption = (gcfg.goodbyeText || 'Goodbye @user!').replace('@user', `@${num}`).replace('@group', meta.subject || '');
                     await sock.sendMessage(id, { text: caption });
                 }
             }
@@ -339,13 +382,11 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
     });
 }
 
-// ================= STANDALONE START BOT =================
 async function startBot(existingSock = null) {
     if (existingSock) {
         attachBotHandlers(existingSock, 'standalone', 1, BOT_CONFIG.OWNER_NUMBER);
         return existingSock;
     }
-
     const AUTH_DIR = path.join(__dirname, '..', 'auth_info_baileys');
     if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
 
@@ -370,7 +411,6 @@ async function startBot(existingSock = null) {
             }
         }
     });
-
     return sock;
 }
 
