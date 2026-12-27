@@ -3,327 +3,1116 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>CYPHER v2 · Advanced Cloud</title>
+    <title>CYPHER v2 | Advanced WhatsApp Cloud</title>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <style>
         :root {
-            --bg: #080b14;
-            --card: #111827;
-            --card2: #0d1322;
-            --border: #1f2937;
-            --purple: #8b5cf6;
-            --blue: #3b82f6;
-            --green: #22c55e;
+            --bg: #06090f;
+            --surface: rgba(13, 19, 29, 0.88);
+            --surface-2: rgba(19, 27, 41, 0.92);
+            --border: rgba(148, 163, 184, 0.14);
+            --border-glow: rgba(6, 182, 212, 0.45);
+            --cyan: #06b6d4;
+            --cyan-bright: #22d3ee;
+            --emerald: #10b981;
+            --indigo: #6366f1;
             --amber: #f59e0b;
-            --red: #ef4444;
-            --text: #e5e7eb;
+            --danger: #f43f5e;
+            --text: #f1f5f9;
             --muted: #94a3b8;
+            --font: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
         }
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: radial-gradient(circle at top, #17153a 0%, var(--bg) 55%);
+
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        html, body {
+            width: 100%;
+            min-height: 100%;
+            background: var(--bg);
             color: var(--text);
+            font-family: var(--font);
+            overflow-x: hidden;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+
+        /* Ambient Background */
+        .ambient-bg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(600px circle at 15% 10%, rgba(6, 182, 212, 0.12), transparent 55%),
+                radial-gradient(600px circle at 85% 25%, rgba(99, 102, 241, 0.12), transparent 55%),
+                radial-gradient(500px circle at 50% 90%, rgba(16, 185, 129, 0.08), transparent 60%);
+        }
+
+        .grid-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            opacity: 0.25;
+            background-image:
+                linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+            background-size: 36px 36px;
+        }
+
+        /* Fast Boot Overlay */
+        #bootOverlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: #05080e;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: opacity 0.35s ease, visibility 0.35s ease;
+        }
+        #bootOverlay.hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+        .boot-mark {
+            width: 54px;
+            height: 54px;
+            border-radius: 16px;
+            background: linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(99, 102, 241, 0.2));
+            border: 1px solid var(--border-glow);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 14px;
+            box-shadow: 0 0 28px rgba(6, 182, 212, 0.25);
+        }
+        .boot-title {
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: var(--text);
+            margin-bottom: 10px;
+        }
+        .boot-track {
+            width: 180px;
+            height: 3px;
+            background: rgba(148, 163, 184, 0.16);
+            border-radius: 99px;
+            overflow: hidden;
+        }
+        .boot-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, var(--cyan), var(--emerald));
+            animation: bootFill 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        @keyframes bootFill { to { width: 100%; } }
+        .boot-status {
+            margin-top: 8px;
+            font-size: 11px;
+            color: var(--muted);
+            letter-spacing: 0.5px;
+        }
+
+        /* Top Live Scan Bar */
+        #scanBar {
+            position: fixed;
+            top: 0; left: 0;
+            height: 2px;
+            width: 0%;
+            z-index: 500;
+            background: linear-gradient(90deg, var(--cyan), var(--emerald));
+            transition: width 0.25s ease, opacity 0.25s ease;
+            opacity: 0;
+            box-shadow: 0 0 10px var(--cyan);
+        }
+        #scanBar.active { opacity: 1; }
+
+        /* App Shell */
+        .shell {
+            position: relative;
+            z-index: 2;
             min-height: 100vh;
-            padding: 18px 14px 60px;
+            padding-bottom: 50px;
         }
-        .wrap { max-width: 980px; margin: 0 auto; }
 
-        /* Top Navbar */
-        .navbar {
-            display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
-            gap: 12px; padding: 14px 18px; background: rgba(17,24,39,0.85);
-            border: 1px solid var(--border); border-radius: 18px; margin-bottom: 16px;
+        /* Sidebar */
+        .scrim {
+            position: fixed;
+            inset: 0;
+            background: rgba(2, 6, 12, 0.72);
+            backdrop-filter: blur(4px);
+            z-index: 90;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
         }
-        .brand { display: flex; align-items: center; gap: 10px; }
-        .brand-badge {
-            width: 38px; height: 38px; border-radius: 12px;
-            background: linear-gradient(135deg, #8b5cf6, #3b82f6);
-            display: flex; align-items: center; justify-content: center;
-            font-weight: 900; font-size: 18px; color: #fff;
-        }
-        .brand h1 { font-size: 18px; font-weight: 800; }
-        .brand span { font-size: 11px; color: var(--muted); display: block; }
+        .scrim.open { opacity: 1; pointer-events: auto; }
 
-        /* Status Bar */
-        .status-bar {
-            display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-            gap: 10px; margin-bottom: 16px;
+        .sidebar {
+            position: fixed;
+            top: 0; left: 0; bottom: 0;
+            width: 270px;
+            max-width: 82vw;
+            background: rgba(9, 14, 23, 0.98);
+            border-right: 1px solid var(--border);
+            z-index: 100;
+            transform: translateX(-105%);
+            transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+            display: flex;
+            flex-direction: column;
+            padding: 18px 14px;
         }
-        .stat-box {
-            background: var(--card); border: 1px solid var(--border);
-            border-radius: 14px; padding: 12px 14px;
+        .sidebar.open { transform: translateX(0); }
+
+        .side-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 14px;
+            margin-bottom: 12px;
+            border-bottom: 1px solid var(--border);
         }
-        .stat-box label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
-        .stat-box strong { font-size: 19px; display: block; margin-top: 4px; }
-        .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-        .dot.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
-        .dot.red { background: var(--red); }
-        .dot.amber { background: var(--amber); }
-        .dot.gray { background: #64748b; }
+        .side-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 700;
+            font-size: 15px;
+            letter-spacing: 0.4px;
+        }
+        .icon-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--surface-2);
+            color: var(--text);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: 0.18s;
+        }
+        .icon-btn:hover {
+            border-color: var(--border-glow);
+            color: var(--cyan-bright);
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            padding: 11px 12px;
+            border-radius: 11px;
+            color: #cbd5e1;
+            font-size: 13.5px;
+            font-weight: 500;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: 0.18s;
+            margin-bottom: 4px;
+        }
+        .nav-link:hover, .nav-link.active {
+            background: rgba(6, 182, 212, 0.11);
+            border-color: rgba(6, 182, 212, 0.28);
+            color: #fff;
+        }
+        .nav-link svg { width: 17px; height: 17px; flex-shrink: 0; }
+
+        .side-footer {
+            margin-top: auto;
+            padding-top: 14px;
+            border-top: 1px solid var(--border);
+            font-size: 11px;
+            color: var(--muted);
+            line-height: 1.5;
+        }
+
+        /* Main Container */
+        .container {
+            max-width: 1060px;
+            margin: 0 auto;
+            padding: 14px 14px 30px;
+        }
+
+        /* Header */
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 12px 14px;
+            margin-bottom: 14px;
+            backdrop-filter: blur(12px);
+        }
+        .top-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .brand-logo {
+            width: 38px;
+            height: 38px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(99, 102, 241, 0.25));
+            border: 1px solid var(--border-glow);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--cyan-bright);
+            font-weight: 800;
+            font-size: 15px;
+        }
+        .brand-text h1 {
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+        }
+        .brand-text span {
+            display: block;
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        .profile-trigger {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: 1px solid var(--border-glow);
+            background: var(--surface-2);
+            padding: 2px;
+            cursor: pointer;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 16px rgba(6, 182, 212, 0.18);
+        }
+        .profile-trigger img {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+
+        /* KPI Grid */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+        .kpi-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 13px 14px;
+            backdrop-filter: blur(10px);
+        }
+        .kpi-label {
+            font-size: 10.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: var(--muted);
+            margin-bottom: 6px;
+        }
+        .kpi-value {
+            font-size: 20px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 7px;
+        }
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .dot.online { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+        .dot.offline { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+        .dot.cyan { background: var(--cyan-bright); box-shadow: 0 0 8px var(--cyan-bright); }
 
         /* Panels */
         .panel {
-            background: var(--card); border: 1px solid var(--border);
-            border-radius: 18px; padding: 16px; margin-bottom: 16px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 16px;
+            margin-bottom: 16px;
+            backdrop-filter: blur(10px);
+        }
+        .panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 13px;
         }
         .panel-title {
-            font-size: 14px; font-weight: 700; margin-bottom: 12px;
-            display: flex; justify-content: space-between; align-items: center;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        .panel-title svg {
+            width: 17px;
+            height: 17px;
+            color: var(--cyan-bright);
         }
 
-        /* Server Selector */
-        .server-grid {
-            display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px;
+        .btn-ghost {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 7px 12px;
+            border-radius: 9px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.18s;
         }
-        .server-card {
-            background: var(--card2); border: 1px solid var(--border);
-            border-radius: 14px; padding: 12px; cursor: pointer; transition: 0.2s;
+        .btn-ghost:hover {
+            border-color: var(--border-glow);
+            color: var(--cyan-bright);
         }
-        .server-card.selected {
-            border-color: var(--purple);
-            box-shadow: 0 0 0 2px rgba(139,92,246,0.35);
-            background: #161332;
+        .btn-ghost svg { width: 14px; height: 14px; }
+
+        /* Server Cards */
+        .servers-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 10px;
         }
-        .server-card .s-top { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; }
-        .server-card .s-meta { font-size: 12px; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; }
+        .server-item {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 13px;
+            padding: 12px;
+            cursor: pointer;
+            transition: 0.18s;
+        }
+        .server-item.selected {
+            border-color: var(--cyan);
+            background: rgba(6, 182, 212, 0.09);
+            box-shadow: 0 0 18px rgba(6, 182, 212, 0.16);
+        }
+        .srv-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .srv-badge {
+            font-size: 10px;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(6, 182, 212, 0.15);
+            color: var(--cyan-bright);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+        .srv-meta {
+            margin-top: 8px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 11.5px;
+            color: var(--muted);
+        }
 
         /* Bot Slots */
         .slots-grid {
-            display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 14px;
         }
         .slot-card {
-            background: var(--card2); border: 1px solid var(--border);
-            border-radius: 18px; padding: 16px; position: relative;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 15px;
+            padding: 15px;
         }
-        .slot-header {
-            display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+        .slot-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
         }
-        .slot-title { font-weight: 800; font-size: 15px; }
-        .status-pill {
-            font-size: 11px; padding: 4px 10px; border-radius: 999px; font-weight: 700;
-            text-transform: uppercase; letter-spacing: 0.5px;
+        .slot-title {
+            font-size: 14.5px;
+            font-weight: 700;
         }
-        .pill-unpaired { background: #1e293b; color: #94a3b8; }
-        .pill-pairing { background: rgba(245,158,11,0.2); color: #fbbf24; }
-        .pill-online { background: rgba(34,197,94,0.2); color: #4ade80; }
-        .pill-offline, .pill-deactivated { background: rgba(239,68,68,0.18); color: #f87171; }
+        .pill {
+            font-size: 10px;
+            font-weight: 700;
+            padding: 4px 9px;
+            border-radius: 999px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .pill-unpaired { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
+        .pill-pairing { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+        .pill-online { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+        .pill-offline, .pill-deactivated { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
 
         .slot-meta {
-            display: flex; justify-content: space-between; font-size: 12px; color: var(--muted);
-            margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: var(--muted);
+            padding-bottom: 10px;
+            margin-bottom: 12px;
+            border-bottom: 1px solid var(--border);
         }
 
         .phone-row {
-            display: flex; gap: 6px; margin-bottom: 10px;
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
         }
         .phone-row select {
-            width: 95px; background: #080c16; color: #fff; border: 1px solid var(--border);
-            border-radius: 10px; padding: 10px 6px; font-size: 13px; outline: none;
+            width: 98px;
+            background: #070b12;
+            border: 1px solid var(--border);
+            color: #fff;
+            border-radius: 10px;
+            padding: 10px 8px;
+            font-size: 13px;
+            outline: none;
         }
         .phone-row input {
-            flex: 1; background: #080c16; color: #fff; border: 1px solid var(--border);
-            border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
+            flex: 1;
+            min-width: 0;
+            background: #070b12;
+            border: 1px solid var(--border);
+            color: #fff;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 14px;
+            outline: none;
+        }
+        .phone-row input:focus, .phone-row select:focus {
+            border-color: var(--cyan);
         }
 
         .btn {
-            width: 100%; padding: 11px; border: none; border-radius: 10px;
-            font-weight: 700; font-size: 13px; cursor: pointer; transition: 0.2s;
+            width: 100%;
+            padding: 11px 14px;
+            border: none;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            transition: 0.18s;
         }
-        .btn-primary { background: linear-gradient(135deg, #8b5cf6, #6366f1); color: #fff; }
+        .btn svg { width: 15px; height: 15px; }
+        .btn-primary {
+            background: linear-gradient(135deg, #0891b2, #2563eb);
+            color: #fff;
+            box-shadow: 0 0 16px rgba(6, 182, 212, 0.25);
+        }
         .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-secondary {
+            background: rgba(148, 163, 184, 0.12);
+            color: #fbbf24;
+            border: 1px solid rgba(245, 158, 11, 0.3);
+        }
+        .btn-green {
+            background: rgba(16, 185, 129, 0.16);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.35);
+        }
+        .btn-danger {
+            background: rgba(244, 63, 94, 0.16);
+            color: #fb7185;
+            border: 1px solid rgba(244, 63, 94, 0.35);
+        }
         .btn-row { display: flex; gap: 8px; margin-top: 8px; }
-        .btn-warn { background: #334155; color: #fbbf24; }
-        .btn-green { background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid rgba(34,197,94,0.4); }
-        .btn-danger { background: rgba(239,68,68,0.18); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
 
         .code-box {
-            background: #080c16; border: 1px dashed var(--purple);
-            border-radius: 12px; padding: 14px; text-align: center; margin-top: 10px;
+            margin-top: 11px;
+            background: #060a12;
+            border: 1px dashed var(--cyan);
+            border-radius: 12px;
+            padding: 13px;
+            text-align: center;
         }
-        .code-display {
-            font-size: 32px; font-weight: 900; letter-spacing: 4px; color: #fbbf24;
-            font-family: 'Courier New', monospace; margin: 6px 0;
+        .code-value {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 28px;
+            font-weight: 800;
+            letter-spacing: 3px;
+            color: var(--cyan-bright);
+            margin: 5px 0;
         }
-        .copy-btn {
-            padding: 7px 18px; border-radius: 999px; border: none;
-            background: #1e293b; color: #e2e8f0; font-size: 12px; font-weight: 700; cursor: pointer;
-        }
-        .msg-err { color: #f87171; font-size: 12px; margin-top: 8px; display: block; }
-        .msg-ok { color: #4ade80; font-size: 12px; margin-top: 8px; display: block; }
+        .msg-err { display: block; margin-top: 8px; font-size: 12px; color: #fb7185; }
+        .msg-ok { display: block; margin-top: 8px; font-size: 12px; color: #34d399; }
 
-        /* Auth Area */
-        .auth-box { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .user-chip {
-            display: flex; align-items: center; gap: 8px; background: #0b1120;
-            border: 1px solid var(--border); padding: 6px 12px; border-radius: 999px; font-size: 13px;
+        /* Content Sections */
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+            gap: 12px;
         }
-        .user-chip img { width: 24px; height: 24px; border-radius: 50%; }
-        .logout-btn {
-            background: transparent; border: 1px solid var(--border); color: var(--muted);
-            padding: 6px 12px; border-radius: 999px; font-size: 12px; cursor: pointer;
+        .feature-card {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 13px;
+            padding: 14px;
         }
-        .fallback-login {
-            margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;
+        .feature-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 9px;
+            background: rgba(6, 182, 212, 0.12);
+            border: 1px solid rgba(6, 182, 212, 0.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--cyan-bright);
+            margin-bottom: 10px;
         }
-        .fallback-login input {
-            flex: 1; min-width: 180px; background: #080c16; border: 1px solid var(--border);
-            color: #fff; padding: 9px 12px; border-radius: 10px; font-size: 13px;
+        .feature-icon svg { width: 17px; height: 17px; }
+        .feature-card h3 { font-size: 13.5px; margin-bottom: 5px; }
+        .feature-card p { font-size: 12px; color: var(--muted); line-height: 1.55; }
+
+        .steps-list {
+            display: grid;
+            gap: 10px;
         }
-        .hidden { display: none !important; }
+        .step-item {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px 14px;
+        }
+        .step-num {
+            width: 26px;
+            height: 26px;
+            border-radius: 8px;
+            background: rgba(6, 182, 212, 0.14);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+            color: var(--cyan-bright);
+            font-size: 12px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .step-item h4 { font-size: 13.5px; margin-bottom: 3px; }
+        .step-item p { font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+        .roadmap-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            background: linear-gradient(135deg, rgba(6, 182, 212, 0.1), rgba(99, 102, 241, 0.12));
+            border: 1px solid rgba(6, 182, 212, 0.28);
+            border-radius: 13px;
+            padding: 14px;
+            margin-bottom: 12px;
+        }
+        .roadmap-banner strong { font-size: 14px; display: block; margin-bottom: 3px; }
+        .roadmap-banner span { font-size: 12px; color: var(--muted); }
+
+        /* Footer */
+        .footer {
+            text-align: center;
+            padding: 24px 10px 10px;
+            color: var(--muted);
+            font-size: 12px;
+            border-top: 1px solid var(--border);
+            margin-top: 10px;
+        }
+
+        /* Modal */
+        .modal {
+            position: fixed;
+            inset: 0;
+            z-index: 300;
+            background: rgba(2, 6, 12, 0.78);
+            backdrop-filter: blur(6px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .modal.open { display: flex; }
+        .modal-card {
+            width: 100%;
+            max-width: 400px;
+            background: #0b111c;
+            border: 1px solid var(--border-glow);
+            border-radius: 16px;
+            padding: 18px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+        }
+        .modal-card h3 {
+            font-size: 15px;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .input-field {
+            width: 100%;
+            background: #060a12;
+            border: 1px solid var(--border);
+            color: #fff;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 13.5px;
+            outline: none;
+            margin-bottom: 10px;
+        }
+        .input-field:focus { border-color: var(--cyan); }
+        .field-label {
+            display: block;
+            font-size: 11.5px;
+            color: var(--muted);
+            margin-bottom: 4px;
+        }
+        .hide { display: none !important; }
     </style>
 </head>
 <body>
-<div class="wrap">
 
-    <!-- TOP NAVBAR -->
-    <div class="navbar">
-        <div class="brand">
-            <div class="brand-badge">C</div>
-            <div>
-                <h1>CYPHER v2 <span style="font-size:11px; color:#a78bfa;">ADVANCED CLOUD</span></h1>
-                <span>Multi-Bot Pairing & Slot Manager (Max 3 Bots)</span>
+<!-- BOOT SEQUENCE -->
+<div id="bootOverlay">
+    <div class="boot-mark">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2">
+            <path d="M12 2L3 7l9 5 9-5-9-5z"/>
+            <path d="M3 17l9 5 9-5"/>
+            <path d="M3 12l9 5 9-5"/>
+        </svg>
+    </div>
+    <div class="boot-title">CYPHER CLOUD</div>
+    <div class="boot-track"><div class="boot-bar"></div></div>
+    <div class="boot-status" id="bootStatus">Initializing secure environment...</div>
+</div>
+
+<!-- TOP SCAN BAR -->
+<div id="scanBar"></div>
+
+<!-- BACKGROUNDS -->
+<div class="ambient-bg"></div>
+<div class="grid-overlay"></div>
+
+<!-- SIDEBAR SCRIM -->
+<div class="scrim" id="scrim" onclick="toggleMenu(false)"></div>
+
+<!-- SIDEBAR DRAWER -->
+<aside class="sidebar" id="sidebar">
+    <div class="side-head">
+        <div class="side-brand">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2">
+                <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                <polyline points="2 17 12 22 22 17"/>
+                <polyline points="2 12 12 17 22 12"/>
+            </svg>
+            <span>CYPHER v2</span>
+        </div>
+        <button class="icon-btn" onclick="toggleMenu(false)" aria-label="Close">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+        </button>
+    </div>
+
+    <div class="nav-link active" onclick="jumpTo('top')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        <span>Dashboard</span>
+    </div>
+    <div class="nav-link" onclick="jumpTo('serversSection')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        <span>Server Network</span>
+    </div>
+    <div class="nav-link" onclick="jumpTo('slotsSection')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M8 10h8"/><path d="M8 14h5"/></svg>
+        <span>Bot Slots</span>
+    </div>
+    <div class="nav-link" onclick="jumpTo('howToPairSection')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+        <span>How to Pair</span>
+    </div>
+    <div class="nav-link" onclick="jumpTo('featuresSection')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/></svg>
+        <span>Bot Features</span>
+    </div>
+    <div class="nav-link" onclick="jumpTo('updatesSection')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span>Upcoming Updates</span>
+    </div>
+    <div class="nav-link" onclick="openProfileModal()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span>Profile & Login</span>
+    </div>
+
+    <div class="side-footer">
+        CYPHER Cloud Engine v2.0<br/>
+        Max 3 Slots per Account
+    </div>
+</aside>
+
+<!-- MAIN SHELL -->
+<div class="shell" id="top">
+    <div class="container">
+
+        <!-- TOPBAR -->
+        <header class="topbar">
+            <div class="top-left">
+                <button class="icon-btn" onclick="toggleMenu(true)" aria-label="Open menu">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="3" y1="6" x2="21" y2="6"/>
+                        <line x1="3" y1="12" x2="21" y2="12"/>
+                        <line x1="3" y1="18" x2="21" y2="18"/>
+                    </svg>
+                </button>
+                <div class="brand-text">
+                    <h1>CYPHER v2</h1>
+                    <span>Advanced Multi-Bot Cloud</span>
+                </div>
+            </div>
+
+            <button class="profile-trigger" onclick="openProfileModal()" title="Profile & Login">
+                <img id="profileAvatar" src="https://api.dicebear.com/7.x/shapes/svg?seed=cypher" alt="Profile" />
+            </button>
+        </header>
+
+        <!-- LIVE KPI STATUS -->
+        <section class="kpi-grid">
+            <div class="kpi-card">
+                <div class="kpi-label">Total Paired / Slots</div>
+                <div class="kpi-value" id="statSlots">0 / 3</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Bots Online</div>
+                <div class="kpi-value"><span class="dot online"></span><span id="statOnline">0</span></div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Bots Offline</div>
+                <div class="kpi-value"><span class="dot offline"></span><span id="statOffline">0</span></div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Active Server Latency</div>
+                <div class="kpi-value" style="font-size:16px;" id="statServer">ng-west-1 / -- ms</div>
+            </div>
+        </section>
+
+        <!-- SERVER NETWORK -->
+        <section class="panel" id="serversSection">
+            <div class="panel-head">
+                <div class="panel-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    <span>Deployment Server Network</span>
+                </div>
+                <button class="btn-ghost" id="refreshBtn" onclick="manualRefresh()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    <span>Refresh</span>
+                </button>
+            </div>
+            <div class="servers-grid" id="serverGrid"></div>
+        </section>
+
+        <!-- BOT SLOTS -->
+        <section class="panel" id="slotsSection">
+            <div class="panel-head">
+                <div class="panel-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M8 10h8"/><path d="M8 14h5"/></svg>
+                    <span>Bot Slots (Maximum 3 per Google Account)</span>
+                </div>
+                <span style="font-size:11px; color:var(--muted);" id="scanTime">Ready</span>
+            </div>
+            <div class="slots-grid" id="slotsGrid"></div>
+        </section>
+
+        <!-- HOW TO PAIR -->
+        <section class="panel" id="howToPairSection">
+            <div class="panel-head">
+                <div class="panel-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    <span>How to Pair Your WhatsApp Number</span>
+                </div>
+            </div>
+            <div class="steps-list">
+                <div class="step-item">
+                    <div class="step-num">1</div>
+                    <div>
+                        <h4>Sign in with your Google Account</h4>
+                        <p>Tap the profile icon at the top right to authenticate. Your paired bots are saved securely to your account across sessions.</p>
+                    </div>
+                </div>
+                <div class="step-item">
+                    <div class="step-num">2</div>
+                    <div>
+                        <h4>Choose a Deployment Region</h4>
+                        <p>Select the server node with the lowest latency to your location (for example, Africa - Lagos for lowest ping).</p>
+                    </div>
+                </div>
+                <div class="step-item">
+                    <div class="step-num">3</div>
+                    <div>
+                        <h4>Enter Your Number & Generate Code</h4>
+                        <p>Pick your country code, enter your local number without a leading zero, and tap Generate Pairing Code.</p>
+                    </div>
+                </div>
+                <div class="step-item">
+                    <div class="step-num">4</div>
+                    <div>
+                        <h4>Link on WhatsApp</h4>
+                        <p>Open WhatsApp, go to Settings, Linked Devices, Link with Phone Number, and enter the 8-character code shown on screen.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- BOT FEATURES -->
+        <section class="panel" id="featuresSection">
+            <div class="panel-head">
+                <div class="panel-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z"/></svg>
+                    <span>About CYPHER Bot Features</span>
+                </div>
+            </div>
+            <div class="info-grid">
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    </div>
+                    <h3>Real-Time Multi-Bot Engine</h3>
+                    <p>Run up to three independent WhatsApp connections simultaneously with live online and offline scanning.</p>
+                </div>
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    </div>
+                    <h3>AI Auto-Response & Commands</h3>
+                    <p>Supports prefix commands such as .menu, .alive, .ping, .joke, and conversational AI replies.</p>
+                </div>
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    </div>
+                    <h3>Isolated Cloud Sessions</h3>
+                    <p>Each slot stores its own authentication credentials separately so one slot does not affect the others.</p>
+                </div>
+                <div class="feature-card">
+                    <div class="feature-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    </div>
+                    <h3>Regional Latency Routing</h3>
+                    <p>Choose your preferred regional node before pairing for faster message dispatch and response speed.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- UPCOMING UPDATES / SLOT EXPANSION -->
+        <section class="panel" id="updatesSection">
+            <div class="panel-head">
+                <div class="panel-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    <span>Upcoming Updates & Slot Expansion</span>
+                </div>
+            </div>
+
+            <div class="roadmap-banner">
+                <div>
+                    <strong>Expanded Slot Allocation (Up to 5–10 Slots)</strong>
+                    <span>Planned for the next cloud release with dedicated session backup and priority routing.</span>
+                </div>
+                <span class="srv-badge">In Development</span>
+            </div>
+
+            <div class="info-grid">
+                <div class="feature-card">
+                    <h3>Cloud Session Backup</h3>
+                    <p>Automatic encrypted backup of pairing credentials so bots reconnect instantly after a server restart.</p>
+                </div>
+                <div class="feature-card">
+                    <h3>Slot Customization</h3>
+                    <p>Custom bot prefix, display name, and auto-presence per slot directly from the dashboard.</p>
+                </div>
+                <div class="feature-card">
+                    <h3>Advanced Telemetry</h3>
+                    <p>Detailed per-slot uptime history, reconnect counters, and message throughput graphs.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- FOOTER -->
+        <footer class="footer">
+            CYPHER v2 Advanced Cloud Dashboard — Built by Crypty &amp; Mole
+        </footer>
+
+    </div>
+</div>
+
+<!-- PROFILE & LOGIN MODAL -->
+<div class="modal" id="profileModal">
+    <div class="modal-card">
+        <h3>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>Account &amp; Profile</span>
+        </h3>
+
+        <div id="loggedOutBox">
+            <p style="font-size:12.5px; color:var(--muted); margin-bottom:12px; line-height:1.5;">
+                Sign in with Google to save your paired bot slots to your account.
+            </p>
+            <label class="field-label">Google Email Login</label>
+            <input class="input-field" type="email" id="fallbackEmail" placeholder="yourname@gmail.com" />
+            <button class="btn btn-primary" onclick="fallbackGoogleLogin()">Continue with Google Email</button>
+
+            <div id="g_id_onload" data-client_id="" data-callback="handleGoogleCredential" data-auto_prompt="false"></div>
+            <div class="g_id_signin" data-type="standard" data-size="large" data-theme="filled_black" data-text="signin_with" data-shape="pill" style="margin-top:12px;"></div>
+        </div>
+
+        <div id="loggedInBox" class="hide">
+            <label class="field-label">Display Name</label>
+            <input class="input-field" id="profName" placeholder="Operator Name" />
+            <label class="field-label">Profile Image URL</label>
+            <input class="input-field" id="profPic" placeholder="https://..." />
+            <label class="field-label">Bio / Status</label>
+            <input class="input-field" id="profBio" placeholder="CYPHER Cloud Operator" />
+            <div class="btn-row">
+                <button class="btn btn-primary" onclick="saveProfile()">Save Profile</button>
+                <button class="btn btn-danger" onclick="logout()">Logout</button>
             </div>
         </div>
-        <div class="auth-box" id="authArea">
-            <button class="btn btn-primary" style="width:auto; padding:9px 16px;" id="googleLoginBtn">🔐 Login with Google</button>
-        </div>
+
+        <button class="btn btn-ghost" style="width:100%; margin-top:12px; justify-content:center;" onclick="closeProfileModal()">Close</button>
     </div>
-
-    <!-- LOGIN PANEL (Shown when logged out) -->
-    <div class="panel" id="loginPanel">
-        <div class="panel-title">
-            <span>Google Account Login</span>
-            <span style="font-size:12px; color:var(--muted);">Saves your paired bots to your account</span>
-        </div>
-        <div id="g_id_onload"
-             data-client_id=""
-             data-callback="handleGoogleCredential"
-             data-auto_prompt="false">
-        </div>
-        <div class="g_id_signin" data-type="standard" data-size="large" data-theme="filled_black" data-text="signin_with" data-shape="pill"></div>
-
-        <div style="margin-top:12px; font-size:12px; color:var(--muted);">
-            If Google Client ID isn't configured yet in Bot-Hosting Environment variables, use quick Google email sync below:
-        </div>
-        <div class="fallback-login">
-            <input type="email" id="fallbackEmail" placeholder="yourname@gmail.com" />
-            <button class="btn btn-primary" style="width:auto; padding:9px 16px;" onclick="fallbackGoogleLogin()">Continue with Google Email</button>
-        </div>
-    </div>
-
-    <!-- LIVE STATUS BAR -->
-    <div class="status-bar">
-        <div class="stat-box">
-            <label>Slots Full / Paired</label>
-            <strong id="statSlots">0 / 3</strong>
-        </div>
-        <div class="stat-box">
-            <label>Bots Online</label>
-            <strong><span class="dot green"></span><span id="statOnline">0</span></strong>
-        </div>
-        <div class="stat-box">
-            <label>Bots Offline</label>
-            <strong><span class="dot red"></span><span id="statOffline">0</span></strong>
-        </div>
-        <div class="stat-box">
-            <label>Active Server & Ping</label>
-            <strong id="statServer">🇳🇬 ng-west-1 · -- ms</strong>
-        </div>
-    </div>
-
-    <!-- SERVER SELECTOR -->
-    <div class="panel">
-        <div class="panel-title">
-            <span>🌍 Select Deployment Server (Choose before pairing)</span>
-            <button class="copy-btn" onclick="refreshBots()">🔄 Refresh Status</button>
-        </div>
-        <div class="server-grid" id="serverGrid"></div>
-    </div>
-
-    <!-- 3 BOT SLOTS -->
-    <div class="panel">
-        <div class="panel-title">
-            <span>🤖 Bot Slots (Maximum 3 Bots per Google Account)</span>
-            <span style="font-size:12px; color:var(--muted);">Live online/offline + ping</span>
-        </div>
-        <div class="slots-grid" id="slotsGrid"></div>
-    </div>
-
 </div>
 
 <script>
+    // FAST BOOT OVERLAY
+    const bootMessages = [
+        'Initializing secure environment...',
+        'Connecting to server nodes...',
+        'Ready.'
+    ];
+    let bIdx = 0;
+    const bInt = setInterval(() => {
+        bIdx = (bIdx + 1) % bootMessages.length;
+        document.getElementById('bootStatus').textContent = bootMessages[bIdx];
+    }, 280);
+    setTimeout(() => {
+        clearInterval(bInt);
+        document.getElementById('bootOverlay').classList.add('hidden');
+    }, 900);
+
+    // TOP SCAN BAR HELPER
+    const scanBar = document.getElementById('scanBar');
+    function setScanning(active) {
+        if (active) {
+            scanBar.classList.add('active');
+            scanBar.style.width = '70%';
+        } else {
+            scanBar.style.width = '100%';
+            setTimeout(() => {
+                scanBar.classList.remove('active');
+                scanBar.style.width = '0%';
+            }, 220);
+        }
+    }
+
     let state = {
         token: localStorage.getItem('cypher_token') || '',
         user: null,
         servers: [],
         selectedServer: localStorage.getItem('cypher_server') || 'ng-lagos',
         slots: [],
-        googleClientId: ''
+        inputCache: {}
     };
 
     const countryCodes = [
-        { code: '234', label: '🇳🇬 +234' },
-        { code: '1', label: '🇺🇸 +1' },
-        { code: '44', label: '🇬🇧 +44' },
-        { code: '91', label: '🇮🇳 +91' },
-        { code: '61', label: '🇦🇺 +61' },
-        { code: '27', label: '🇿🇦 +27' }
+        { code: '234', label: 'NG +234' },
+        { code: '1', label: 'US +1' },
+        { code: '44', label: 'UK +44' },
+        { code: '91', label: 'IN +91' },
+        { code: '61', label: 'AU +61' },
+        { code: '27', label: 'ZA +27' }
     ];
 
-    // Init config
-    async function init() {
-        try {
-            const res = await fetch('/api/config');
-            const cfg = await res.json();
-            state.servers = cfg.servers || [];
-            state.googleClientId = cfg.googleClientId || '';
-
-            if (state.googleClientId) {
-                const gDiv = document.getElementById('g_id_onload');
-                gDiv.setAttribute('data-client_id', state.googleClientId);
-            }
-        } catch (e) {}
-
-        renderServers();
-        if (state.token) {
-            await refreshBots();
-        } else {
-            renderSlots();
-        }
-
-        // Poll status & ping every 5 seconds
-        setInterval(() => {
-            if (state.token) refreshBots();
-            updateServerPing();
-        }, 5000);
+    function toggleMenu(open) {
+        document.getElementById('sidebar').classList.toggle('open', open);
+        document.getElementById('scrim').classList.toggle('open', open);
     }
 
-    // Google GIS Callback
+    function jumpTo(id) {
+        toggleMenu(false);
+        const el = document.getElementById(id);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function openProfileModal() {
+        toggleMenu(false);
+        document.getElementById('profileModal').classList.add('open');
+        renderProfileModal();
+    }
+
+    function closeProfileModal() {
+        document.getElementById('profileModal').classList.remove('open');
+    }
+
+    function renderProfileModal() {
+        const outBox = document.getElementById('loggedOutBox');
+        const inBox = document.getElementById('loggedInBox');
+        if (state.user) {
+            outBox.classList.add('hide');
+            inBox.classList.remove('hide');
+            document.getElementById('profName').value = state.user.name || '';
+            document.getElementById('profPic').value = state.user.picture || '';
+            document.getElementById('profBio').value = state.user.bio || '';
+            document.getElementById('profileAvatar').src =
+                state.user.picture || `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(state.user.email)}`;
+        } else {
+            outBox.classList.remove('hide');
+            inBox.classList.add('hide');
+        }
+    }
+
     window.handleGoogleCredential = async (response) => {
-        try {
-            const res = await fetch('/api/auth/google', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ credential: response.credential })
-            });
-            const data = await res.json();
-            if (data.success) {
-                state.token = data.token;
-                state.user = data.user;
-                localStorage.setItem('cypher_token', data.token);
-                await refreshBots();
-            } else {
-                alert(data.error || 'Google login failed');
-            }
-        } catch (err) {
-            alert('Login error: ' + err.message);
+        const res = await fetch('/api/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ credential: response.credential })
+        });
+        const data = await res.json();
+        if (data.success) {
+            state.token = data.token;
+            state.user = data.user;
+            localStorage.setItem('cypher_token', data.token);
+            renderProfileModal();
+            await refreshBots();
+            await fetchServers();
+        } else {
+            alert(data.error || 'Google login failed');
         }
     };
 
     async function fallbackGoogleLogin() {
         const email = document.getElementById('fallbackEmail').value.trim();
-        if (!email || !email.includes('@')) return alert('Enter your Google email');
+        if (!email || !email.includes('@')) return alert('Enter a valid Google email');
         const res = await fetch('/api/auth/google', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -334,9 +1123,28 @@
             state.token = data.token;
             state.user = data.user;
             localStorage.setItem('cypher_token', data.token);
+            renderProfileModal();
             await refreshBots();
+            await fetchServers();
         } else {
             alert(data.error || 'Login failed');
+        }
+    }
+
+    async function saveProfile() {
+        const name = document.getElementById('profName').value;
+        const picture = document.getElementById('profPic').value;
+        const bio = document.getElementById('profBio').value;
+        const res = await fetch('/api/user/profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: state.token, name, picture, bio })
+        });
+        const data = await res.json();
+        if (data.success) {
+            state.user = data.user;
+            renderProfileModal();
+            alert('Profile saved');
         }
     }
 
@@ -345,49 +1153,51 @@
         state.token = '';
         state.user = null;
         state.slots = [];
-        renderAuth();
-        renderSlots();
-        updateStats();
+        closeProfileModal();
+        renderSlotsShell();
+        updateStats({ pairedCount: 0, onlineCount: 0, offlineCount: 0, maxSlots: 3 });
+        document.getElementById('profileAvatar').src = 'https://api.dicebear.com/7.x/shapes/svg?seed=cypher';
     }
 
-    function renderAuth() {
-        const area = document.getElementById('authArea');
-        const loginPanel = document.getElementById('loginPanel');
-        if (state.user) {
-            loginPanel.classList.add('hidden');
-            area.innerHTML = `
-                <div class="user-chip">
-                    ${state.user.picture ? `<img src="${state.user.picture}" />` : '👤'}
-                    <span>${state.user.name || state.user.email}</span>
-                </div>
-                <button class="logout-btn" onclick="logout()">Logout</button>
-            `;
-        } else {
-            loginPanel.classList.remove('hidden');
-            area.innerHTML = `<button class="btn btn-primary" style="width:auto; padding:9px 16px;" onclick="document.getElementById('fallbackEmail').focus()">🔐 Login with Google</button>`;
+    async function fetchServers() {
+        setScanning(true);
+        try {
+            const res = await fetch('/api/servers/status');
+            const data = await res.json();
+            if (data.success && data.servers) {
+                state.servers = data.servers;
+                renderServers();
+            }
+        } catch (e) {
+        } finally {
+            setScanning(false);
         }
     }
 
     function renderServers() {
         const grid = document.getElementById('serverGrid');
-        grid.innerHTML = (state.servers.length ? state.servers : [
-            { id: 'ng-lagos', name: 'Africa — Lagos', flag: '🇳🇬', code: 'ng-west-1', basePing: 18, speed: 'Ultra Fast' },
-            { id: 'eu-london', name: 'Europe — London', flag: '🇬🇧', code: 'eu-west-1', basePing: 44, speed: 'Fast' },
-            { id: 'us-central', name: 'US — Central', flag: '🇺🇸', code: 'us-east-1', basePing: 92, speed: 'Normal' },
-            { id: 'ap-singapore', name: 'Asia — Singapore', flag: '🇸🇬', code: 'ap-south-1', basePing: 135, speed: 'Standard' }
-        ]).map((sv) => `
-            <div class="server-card ${state.selectedServer === sv.id ? 'selected' : ''}" onclick="selectServer('${sv.id}')">
-                <div class="s-top">
-                    <span>${sv.flag} ${sv.name}</span>
-                    <span style="color:#a78bfa;">${sv.speed}</span>
+        const list = state.servers.length ? state.servers : [
+            { id: 'ng-lagos', name: 'Africa - Lagos', region: 'NG', code: 'ng-west-1', ping: 20, speed: 'Ultra Fast' },
+            { id: 'eu-london', name: 'Europe - London', region: 'EU', code: 'eu-west-1', ping: 46, speed: 'Fast' },
+            { id: 'us-central', name: 'US - Central', region: 'US', code: 'us-east-1', ping: 95, speed: 'Balanced' },
+            { id: 'ap-singapore', name: 'Asia - Singapore', region: 'SG', code: 'ap-south-1', ping: 138, speed: 'Standard' }
+        ];
+
+        grid.innerHTML = list.map((sv) => `
+            <div class="server-item ${state.selectedServer === sv.id ? 'selected' : ''}" onclick="selectServer('${sv.id}')">
+                <div class="srv-top">
+                    <span>${sv.region} - ${sv.name}</span>
+                    <span class="srv-badge">${sv.speed || 'Fast'}</span>
                 </div>
-                <div class="s-meta">
+                <div class="srv-meta">
                     <span>${sv.code}</span>
-                    <span>~${sv.basePing} ms</span>
+                    <span>${sv.ping} ms</span>
                 </div>
             </div>
         `).join('');
-        updateServerPing();
+
+        const active = list.find((s) => s.id === state.selectedServer) || list[0];
+        document.getElementById('statServer').textContent = `${active.code} / ${active.ping} ms`;
     }
 
     function selectServer(id) {
@@ -396,12 +1206,125 @@
         renderServers();
     }
 
-    function updateServerPing() {
-        const sv = state.servers.find((s) => s.id === state.selectedServer) || {
-            flag: '🇳🇬', code: 'ng-west-1', basePing: 18
-        };
-        const jitter = Math.floor(Math.random() * 7);
-        document.getElementById('statServer').textContent = `${sv.flag} ${sv.code} · ${sv.basePing + jitter} ms`;
+    async function manualRefresh() {
+        setScanning(true);
+        await fetchServers();
+        if (state.token) await refreshBots();
+        setScanning(false);
+    }
+
+    function renderSlotsShell() {
+        const grid = document.getElementById('slotsGrid');
+        if (!state.token) {
+            grid.innerHTML = `
+                <div style="color:var(--muted); font-size:13px; line-height:1.6;">
+                    Tap the profile icon at the top right to sign in with Google and unlock your 3 bot slots.
+                </div>
+            `;
+            return;
+        }
+
+        const slotNums = state.slots.length ? state.slots.map((s) => s.slot) : [1, 2, 3];
+        grid.innerHTML = slotNums.map((n) => {
+            const cached = state.inputCache[n] || {};
+            const cc = cached.cc || '234';
+            const val = cached.phone || '';
+            return `
+                <div class="slot-card" id="slot-card-${n}">
+                    <div class="slot-head">
+                        <span class="slot-title" id="slot-title-${n}">SLOT ${n}</span>
+                        <span class="pill pill-unpaired" id="slot-pill-${n}">UNPAIRED</span>
+                    </div>
+                    <div class="slot-meta">
+                        <span id="slot-server-${n}">Server: ng-west-1</span>
+                        <span id="slot-ping-${n}">--</span>
+                    </div>
+
+                    <div id="slot-input-area-${n}">
+                        <div class="phone-row">
+                            <select id="cc-${n}" onchange="cacheInput(${n})">
+                                ${countryCodes.map((c) => `<option value="${c.code}" ${cc === c.code ? 'selected' : ''}>${c.label}</option>`).join('')}
+                            </select>
+                            <input type="tel" id="phone-${n}" value="${val}" placeholder="7016334222"
+                                oninput="this.value = this.value.replace(/^0+/, ''); cacheInput(${n})" />
+                        </div>
+                        <button class="btn btn-primary" id="pair-btn-${n}" onclick="pairSlot(${n})">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+                            <span>Generate Pairing Code</span>
+                        </button>
+                        <span class="msg-err" id="msg-${n}"></span>
+                    </div>
+
+                    <div id="slot-actions-${n}"></div>
+                    <div id="code-area-${n}"></div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function cacheInput(slotNum) {
+        const ccEl = document.getElementById(`cc-${slotNum}`);
+        const phoneEl = document.getElementById(`phone-${slotNum}`);
+        if (!ccEl || !phoneEl) return;
+        state.inputCache[slotNum] = { cc: ccEl.value, phone: phoneEl.value };
+    }
+
+    function updateSlotsInPlace() {
+        if (!state.token) return;
+        if (!document.getElementById('slot-card-1')) {
+            renderSlotsShell();
+        }
+
+        state.slots.forEach((slot) => {
+            const pill = document.getElementById(`slot-pill-${slot.slot}`);
+            const title = document.getElementById(`slot-title-${slot.slot}`);
+            const srv = document.getElementById(`slot-server-${slot.slot}`);
+            const ping = document.getElementById(`slot-ping-${slot.slot}`);
+            const inputArea = document.getElementById(`slot-input-area-${slot.slot}`);
+            const actions = document.getElementById(`slot-actions-${slot.slot}`);
+
+            if (!pill || !actions) return;
+
+            pill.textContent = slot.status.toUpperCase();
+            pill.className = `pill pill-${slot.status}`;
+            title.textContent = `SLOT ${slot.slot}${slot.phone ? ` / +${slot.phone}` : ''}`;
+            srv.textContent = `Server: ${slot.serverName}`;
+            ping.textContent = slot.status === 'online' ? `${slot.ping} ms` : slot.status === 'offline' ? 'Offline' : '--';
+
+            if (slot.status === 'unpaired') {
+                if (inputArea) inputArea.style.display = '';
+                actions.innerHTML = '';
+            } else {
+                if (inputArea) inputArea.style.display = 'none';
+                if (slot.status === 'pairing') {
+                    actions.innerHTML = `<div style="text-align:center; color:#fbbf24; font-size:12.5px;">Waiting for pairing confirmation...</div>`;
+                } else if (slot.status === 'online') {
+                    actions.innerHTML = `
+                        <button class="btn btn-secondary" onclick="deactivateSlot(${slot.slot})">Deactivate Bot</button>
+                        <div class="btn-row">
+                            <button class="btn btn-danger" onclick="deleteSlot(${slot.slot})">Delete / Unpair</button>
+                        </div>
+                    `;
+                } else {
+                    actions.innerHTML = `
+                        <div class="btn-row">
+                            <button class="btn btn-green" onclick="reactivateSlot(${slot.slot})">Reactivate</button>
+                            <button class="btn btn-danger" onclick="deleteSlot(${slot.slot})">Delete</button>
+                        </div>
+                    `;
+                }
+            }
+        });
+    }
+
+    function updateStats(summary) {
+        const s = summary || { pairedCount: 0, onlineCount: 0, offlineCount: 0, maxSlots: 3 };
+        document.getElementById('statSlots').textContent = `${s.pairedCount} / ${s.maxSlots || 3}`;
+        document.getElementById('statOnline').textContent = s.onlineCount || 0;
+        document.getElementById('statOffline').textContent = s.offlineCount || 0;
+        if (s.scannedAt) {
+            document.getElementById('scanTime').textContent = 'Scanned ' + new Date(s.scannedAt).toLocaleTimeString();
+        }
     }
 
     async function refreshBots() {
@@ -415,83 +1338,13 @@
             }
             state.user = data.user;
             state.slots = data.slots || [];
-            renderAuth();
-            renderSlots();
+            document.getElementById('profileAvatar').src =
+                state.user.picture || `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(state.user.email)}`;
+
+            if (!document.getElementById('slot-card-1')) renderSlotsShell();
+            updateSlotsInPlace();
             updateStats(data.summary);
         } catch (e) {}
-    }
-
-    function updateStats(summary) {
-        const s = summary || { pairedCount: 0, onlineCount: 0, offlineCount: 0, maxSlots: 3 };
-        document.getElementById('statSlots').textContent = `${s.pairedCount} / ${s.maxSlots || 3}`;
-        document.getElementById('statOnline').textContent = s.onlineCount || 0;
-        document.getElementById('statOffline').textContent = s.offlineCount || 0;
-    }
-
-    function renderSlots() {
-        const grid = document.getElementById('slotsGrid');
-        if (!state.token) {
-            grid.innerHTML = `<div style="color:var(--muted); font-size:13px;">Please login with Google above to manage your 3 bot slots.</div>`;
-            return;
-        }
-        if (!state.slots.length) {
-            grid.innerHTML = `<div style="color:var(--muted); font-size:13px;">Loading slots...</div>`;
-            return;
-        }
-
-        grid.innerHTML = state.slots.map((slot) => {
-            const statusClass = `pill-${slot.status}`;
-            const statusLabel = slot.status.toUpperCase();
-            const isUnpaired = slot.status === 'unpaired';
-            const isPairing = slot.status === 'pairing';
-            const isOnline = slot.status === 'online';
-            const isOffline = slot.status === 'offline' || slot.status === 'deactivated';
-
-            return `
-                <div class="slot-card" id="slot-card-${slot.slot}">
-                    <div class="slot-header">
-                        <span class="slot-title">SLOT ${slot.slot} ${slot.phone ? `· +${slot.phone}` : ''}</span>
-                        <span class="status-pill ${statusClass}">${statusLabel}</span>
-                    </div>
-                    <div class="slot-meta">
-                        <span>Server: ${slot.serverName}</span>
-                        <span>${isOnline ? `⚡ ${slot.ping} ms` : isOffline ? '🔴 Offline' : '—'}</span>
-                    </div>
-
-                    ${isUnpaired ? `
-                        <div class="phone-row">
-                            <select id="cc-${slot.slot}">
-                                ${countryCodes.map((c) => `<option value="${c.code}">${c.label}</option>`).join('')}
-                            </select>
-                            <input type="tel" id="phone-${slot.slot}" placeholder="7016334222"
-                                oninput="this.value = this.value.replace(/^0+/, '')" />
-                        </div>
-                        <button class="btn btn-primary" onclick="pairSlot(${slot.slot})">🔐 Generate Pairing Code</button>
-                        <span class="msg-err" id="msg-${slot.slot}"></span>
-                    ` : ''}
-
-                    ${isPairing ? `
-                        <div style="text-align:center; color:#fbbf24; font-size:13px;">⏳ Waiting for pairing confirmation...</div>
-                    ` : ''}
-
-                    ${isOnline ? `
-                        <button class="btn btn-warn" onclick="deactivateSlot(${slot.slot})">⏸ Deactivate Bot</button>
-                        <div class="btn-row">
-                            <button class="btn btn-danger" onclick="deleteSlot(${slot.slot})">🗑 Delete / Unpair</button>
-                        </div>
-                    ` : ''}
-
-                    ${isOffline ? `
-                        <div class="btn-row">
-                            <button class="btn btn-green" onclick="reactivateSlot(${slot.slot})">▶ Reactivate</button>
-                            <button class="btn btn-danger" onclick="deleteSlot(${slot.slot})">🗑 Delete</button>
-                        </div>
-                    ` : ''}
-
-                    <div id="code-area-${slot.slot}"></div>
-                </div>
-            `;
-        }).join('');
     }
 
     async function pairSlot(slotNum) {
@@ -501,11 +1354,11 @@
         const msgEl = document.getElementById(`msg-${slotNum}`);
 
         if (!local || local.length < 6) {
-            msgEl.textContent = '✖ Enter a valid local number (no leading 0).';
+            msgEl.textContent = 'Enter a valid local number without leading zero.';
             return;
         }
 
-        msgEl.textContent = '⏳ Requesting code from WhatsApp...';
+        msgEl.textContent = 'Requesting pairing code...';
 
         try {
             const res = await fetch('/api/pair', {
@@ -521,30 +1374,26 @@
             const data = await res.json();
 
             if (data.success) {
+                msgEl.textContent = '';
                 document.getElementById(`code-area-${slotNum}`).innerHTML = `
                     <div class="code-box">
-                        <div style="font-size:12px; color:#94a3b8;">Your 8-digit code:</div>
-                        <div class="code-display" id="code-${slotNum}">${data.code}</div>
-                        <button class="copy-btn" onclick="copyCode(${slotNum})">📋 Copy Code</button>
-                        <div style="font-size:11px; color:#64748b; margin-top:6px;">
-                            WhatsApp → Linked Devices → Link with Phone Number → paste code
-                        </div>
+                        <div style="font-size:11.5px; color:var(--muted);">Your 8-character pairing code:</div>
+                        <div class="code-value" id="code-${slotNum}">${data.code}</div>
+                        <button class="btn btn-ghost" onclick="copyCode(${slotNum})">Copy Code</button>
                     </div>
                 `;
                 refreshBots();
             } else {
-                msgEl.textContent = `✖ ${data.error || 'Pairing failed'}`;
+                msgEl.textContent = data.error || 'Pairing failed';
             }
         } catch (err) {
-            msgEl.textContent = `✖ ${err.message}`;
+            msgEl.textContent = err.message;
         }
     }
 
     function copyCode(slotNum) {
         const code = document.getElementById(`code-${slotNum}`).textContent;
-        navigator.clipboard.writeText(code).then(() => {
-            alert('Copied: ' + code);
-        });
+        navigator.clipboard.writeText(code).then(() => alert('Copied: ' + code));
     }
 
     async function deactivateSlot(slotNum) {
@@ -572,7 +1421,34 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token: state.token })
         });
+        state.inputCache[slotNum] = { cc: '234', phone: '' };
+        renderSlotsShell();
         refreshBots();
+    }
+
+    async function init() {
+        try {
+            const res = await fetch('/api/config');
+            const cfg = await res.json();
+            if (cfg.googleClientId) {
+                document.getElementById('g_id_onload').setAttribute('data-client_id', cfg.googleClientId);
+            }
+        } catch (e) {}
+
+        await fetchServers();
+        if (state.token) {
+            await refreshBots();
+        } else {
+            renderSlotsShell();
+        }
+
+        // Auto-refresh server ping every 5 seconds
+        setInterval(fetchServers, 5000);
+
+        // Auto-scan bots every 4 seconds (in-place, keyboard-safe)
+        setInterval(() => {
+            if (state.token) refreshBots();
+        }, 4000);
     }
 
     init();
