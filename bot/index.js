@@ -14,7 +14,7 @@ const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
     VERSION: '2.1.0',
     OWNER_NAME: 'Crypty',
-    DEVELOPER: 'Mole',
+    DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
     PREFIX: '.',
     // Put your bot image URL or local file path here:
@@ -130,7 +130,6 @@ function isWhitelisted(number) {
 
 // ================= MESSAGE HANDLER =================
 function attachBotHandlers(sock, botId, slotNum, phone) {
-    // Load commands once per update so reload works
     const { loadCommands } = require('./commands');
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
