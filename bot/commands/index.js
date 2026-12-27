@@ -1,26 +1,26 @@
 const commands = new Map();
 
-function loadCommands() {
-    commands.clear();
-
-    const fun = require('./fun');
-    const ai = require('./ai');
-
-    const modules = [fun, ai];
-
-    for (const mod of modules) {
-        if (Array.isArray(mod)) {
-            for (const cmd of mod) {
-                if (cmd.name) commands.set(cmd.name, cmd);
-                if (Array.isArray(cmd.aliases)) {
-                    for (const alias of cmd.aliases) {
-                        commands.set(alias, cmd);
-                    }
-                }
+function registerModule(mod) {
+    if (!mod) return;
+    const list = Array.isArray(mod) ? mod : (mod.commands || []);
+    for (const cmd of list) {
+        if (!cmd || !cmd.name) continue;
+        commands.set(cmd.name.toLowerCase(), cmd);
+        if (Array.isArray(cmd.aliases)) {
+            for (const alias of cmd.aliases) {
+                if (alias) commands.set(String(alias).toLowerCase(), cmd);
             }
         }
     }
+}
 
+function loadCommands() {
+    commands.clear();
+    registerModule(require('./owner'));
+    registerModule(require('./group'));
+    registerModule(require('./tools'));
+    registerModule(require('./fun'));
+    registerModule(require('./ai'));
     return commands;
 }
 
