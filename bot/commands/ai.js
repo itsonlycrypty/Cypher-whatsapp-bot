@@ -1,3 +1,4 @@
+const https = require('https');
 const { BOT_CONFIG } = require('../index');
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -34,7 +35,7 @@ async function getWorkingModels(apiKey) {
     return PREFERRED_MODELS;
 }
 
-async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, witty WhatsApp assistant created by Crypty. Keep replies clear, concise, and under 150 words unless asked for more.', maxTokens = 350) {
+async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, witty WhatsApp assistant created by Crypty. Keep replies concise.', maxTokens = 700) {
     const apiKey = process.env.GROQ_API_KEY || BOT_CONFIG.GROQ_API_KEY;
     const models = await getWorkingModels(apiKey);
     let lastError = 'Groq request failed';
@@ -53,20 +54,17 @@ async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, wit
                         { role: 'system', content: systemPrompt },
                         { role: 'user', content: prompt }
                     ],
-                    temperature: 0.85,
+                    temperature: 0.7,
                     max_tokens: maxTokens
                 })
             });
             const data = await res.json();
             if (!res.ok) {
-                const errMsg = data?.error?.message || `HTTP ${res.status}`;
-                lastError = errMsg;
-                if (/does not exist|decommissioned|not have access|model_not_found/i.test(errMsg)) continue;
+                lastError = data?.error?.message || `HTTP ${res.status}`;
                 continue;
             }
             const reply = data?.choices?.[0]?.message?.content?.trim();
             if (reply) return reply;
-            lastError = 'Empty AI response';
         } catch (err) {
             lastError = err.message;
         }
@@ -74,12 +72,132 @@ async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, wit
     throw new Error(lastError);
 }
 
+function stripHtml(html) {
+    return String(html || '')
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function fetchUrlText(url) {
+    return new Promise((resolve, reject) => {
+        const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'CYPHER-Bot/2.0' } }, (res) => {
+            let data = '';
+            res.on('data', (c) => (data += c));
+            res.on('end', () => resolve(data.slice(0, 10000)));
+        });
+        req.on('error', reject);
+        req.on('timeout', () => { req.destroy(); reject(new Error('Timeout')); });
+    });
+}
+
+async function generateCodeAndAsk(sock, msg, from, pendingChoices, requestText) {
+    await sock.sendMessage(from, { text: '⏳ Generating code...' }, { quoted: msg });
+    try {
+        const answer = await askGroq(
+            `Create complete, working code for: ${requestText}. Output only the code block, clean and ready to run.`,
+            'You are an expert full-stack developer. Always output clean, complete runnable code.',
+            1200
+        );
+
+        // Extract code block if wrapped in ```
+        let code = answer;
+        const m = answer.match(/```(?:\w+)?\n([\s\S]*?)```/);
+        if (m) code = m[1].trim();
+
+        const lower = requestText.toLowerCase();
+        let fileName = 'code.txt';
+        let mimetype = 'text/plain';
+        if (lower.includes('html') || lower.includes('website') || lower.includes('portfolio') || lower.includes('landing')) {
+            fileName = 'index.html';
+            mimetype = 'text/html';
+        } else if (lower.includes('javascript') || lower.includes(' node') || lower.includes('.js')) {
+            fileName = 'script.js';
+            mimetype = 'application/javascript';
+        } else if (lower.includes('python') || lower.includes('.py')) {
+            fileName = 'script.py';
+            mimetype = 'text/x-python';
+        } else if (lower.includes('css')) {
+            fileName = 'style.css';
+            mimetype = 'text/css';
+        }
+
+        pendingChoices.set(from, { code, fileName, mimetype });
+
+        const preview = code.slice(0, 220) + (code.length > 220 ? '...' : '');
+        await sock.sendMessage(from, {
+            text:
+`✅ *Code Ready* (${fileName})
+
+Preview:
+${preview}
+
+How should I send it?
+*1* — Code in chat
+*2* — As a file (.${fileName.split('.').pop()})
+
+Reply *1* or *2*.`
+        }, { quoted: msg });
+    } catch (e) {
+        await sock.sendMessage(from, { text: `❌ Code Error: ${e.message}` }, { quoted: msg });
+    }
+}
+
+async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG, questionOnly = false }) {
+    const clean = (text || '').trim();
+    if (!clean) return;
+
+    const lower = clean.toLowerCase();
+
+    // 1. Code / website / tool / portfolio / script generation
+    if (/\b(code|website|portfolio|landing page|html|javascript|python|script|tool|app|build me|create a)\b/i.test(lower)) {
+        if (questionOnly && !/\b(code|website|portfolio|html|script|tool)\b/i.test(lower)) {
+            // allow fall through to Q&A
+        } else {
+            return generateCodeAndAsk(sock, msg, from, pendingChoices, clean);
+        }
+    }
+
+    // 2. Image generation
+    if (/\b(image|draw|picture|photo|illustration|generate.*image|imagine)\b/i.test(lower)) {
+        const prompt = clean.replace(/^(generate|create|draw|make)?\s*(an?\s*)?(image|picture|photo|illustration)\s*(of|for)?\s*/i, '').trim() || clean;
+        const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true`;
+        await sock.sendMessage(from, { image: { url }, caption: `AI IMAGE : ${prompt}` }, { quoted: msg });
+        return;
+    }
+
+    // 3. Web URL / website access & intel
+    const urlMatch = clean.match(/https?:\/\/[^\s]+/i);
+    if (urlMatch || /\b(check|access|open|visit|summarize|scrape)\b.*\b(website|site|url|page|link)\b/i.test(lower)) {
+        const url = urlMatch ? urlMatch[0] : null;
+        if (!url) return sock.sendMessage(from, { text: 'Send a valid URL, e.g. https://example.com' }, { quoted: msg });
+        try {
+            const html = await fetchUrlText(url);
+            const plain = stripHtml(html).slice(0, 3000);
+            const summary = await askGroq(`Summarize this webpage and list its main sections/intel:\nURL: ${url}\nContent: ${plain}`, 'You analyze webpages and report key intel.', 400);
+            await sock.sendMessage(from, { text: `🌐 *Website Intel* (${url})\n\n${summary}` }, { quoted: msg });
+        } catch (e) {
+            await sock.sendMessage(from, { text: `❌ Could not access website: ${e.message}` }, { quoted: msg });
+        }
+        return;
+    }
+
+    // 4. Normal AI answer
+    try {
+        const answer = await askGroq(clean);
+        await sock.sendMessage(from, { text: `AI : ${answer.slice(0, 1800)}` }, { quoted: msg });
+    } catch (e) {
+        console.error('AI error:', e.message);
+    }
+}
+
 async function handleAI(sock, msg, text, from) {
     const clean = (text || '').trim();
     if (!clean) return;
-    const prompt = clean.startsWith('ai ') ? clean.slice(3).trim() : clean;
     try {
-        const answer = await askGroq(prompt);
+        const answer = await askGroq(clean);
         await sock.sendMessage(from, { text: `AI : ${answer.slice(0, 1800)}` }, { quoted: msg });
     } catch (e) {
         console.error('Auto-AI error:', e.message);
@@ -108,11 +226,12 @@ module.exports = [
         name: 'chatbot',
         aliases: ['ai-chat', 'autochat'],
         category: 'AI',
-        description: 'Turn AI auto-reply chat bot mode ON/OFF.',
+        ownerOnly: true,
+        description: 'Turn AI natural-language agent mode ON/OFF (paired owner only).',
         usage: 'on | off',
         async execute({ sock, msg, from, args, getSettings, saveSettings, isOwner }) {
             if (!isOwner) {
-                return sock.sendMessage(from, { text: 'Only the bot owner can toggle chatbot mode.' }, { quoted: msg });
+                return sock.sendMessage(from, { text: 'Only the paired bot owner can toggle chatbot mode.' }, { quoted: msg });
             }
             const sub = (args[0] || '').toLowerCase();
             const s = getSettings();
@@ -120,37 +239,51 @@ module.exports = [
             else if (sub === 'off') s.chatbot = false;
             else s.chatbot = !s.chatbot;
             saveSettings(s);
-            await sock.sendMessage(from, { text: `CHATBOT MODE : ${s.chatbot ? 'ON (replies to all DMs)' : 'OFF (only answers direct questions)'}` }, { quoted: msg });
+            await sock.sendMessage(from, { text: `CHATBOT AGENT MODE : ${s.chatbot ? 'ON (talk naturally: code, websites, images, intel)' : 'OFF (answers direct questions only)'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'code',
+        aliases: ['build', 'website', 'portfolio', 'tool', 'script'],
+        category: 'AI',
+        description: 'Generate code/website/tool and choose code in chat or file.',
+        usage: '<what to build>',
+        async execute({ sock, msg, from, args, pendingChoices }) {
+            const prompt = args.join(' ').trim();
+            if (!prompt) return sock.sendMessage(from, { text: 'Usage: .code a premium portfolio in html' }, { quoted: msg });
+            await generateCodeAndAsk(sock, msg, from, pendingChoices, prompt);
         }
     },
     {
         name: 'imagine',
         aliases: ['imgai'],
         category: 'AI',
-        description: 'Generate an enhanced AI image.',
+        description: 'Generate an AI image.',
         usage: '<prompt>',
         async execute({ sock, msg, from, args }) {
             const prompt = args.join(' ').trim();
             if (!prompt) return sock.sendMessage(from, { text: 'Usage: .imagine cyber city at night' }, { quoted: msg });
-            let enhanced = prompt;
-            try {
-                enhanced = await askGroq(`Rewrite this into a vivid, detailed image generation prompt (max 30 words). Reply with only the prompt: ${prompt}`, 'You write concise, visually rich image prompts.', 60);
-            } catch (e) {}
-            const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=768&height=768&nologo=true`;
-            await sock.sendMessage(from, { image: { url }, caption: `AI IMAGE : ${enhanced}` }, { quoted: msg });
+            const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true`;
+            await sock.sendMessage(from, { image: { url }, caption: `AI IMAGE : ${prompt}` }, { quoted: msg });
         }
     },
     {
         name: 'summarize',
         aliases: ['summary'],
         category: 'AI',
-        description: 'Summarize long text with Groq AI.',
-        usage: '<text>',
+        description: 'Summarize long text or a URL with Groq AI.',
+        usage: '<text | url>',
         async execute({ sock, msg, from, args }) {
             const t = args.join(' ').trim();
-            if (!t) return sock.sendMessage(from, { text: 'Usage: .summarize long text...' }, { quoted: msg });
+            if (!t) return sock.sendMessage(from, { text: 'Usage: .summarize long text or https://...' }, { quoted: msg });
             try {
-                const answer = await askGroq(`Summarize this in 2 short sentences:\n${t}`, 'You summarize text accurately and concisely.');
+                let content = t;
+                const urlMatch = t.match(/https?:\/\/[^\s]+/i);
+                if (urlMatch) {
+                    const html = await fetchUrlText(urlMatch[0]);
+                    content = stripHtml(html).slice(0, 3000);
+                }
+                const answer = await askGroq(`Summarize in 2 short sentences:\n${content}`);
                 await sock.sendMessage(from, { text: `SUMMARY :\n${answer.slice(0, 1200)}` }, { quoted: msg });
             } catch (e) {
                 await sock.sendMessage(from, { text: `SUMMARIZE ERROR : ${e.message}` }, { quoted: msg });
@@ -158,36 +291,21 @@ module.exports = [
         }
     },
     {
-        name: 'code',
-        aliases: ['program'],
+        name: 'webintel',
+        aliases: ['siteprofile', 'scrape'],
         category: 'AI',
-        description: 'Write code with AI.',
-        usage: '<task>',
+        description: 'Access a website and summarize its intel.',
+        usage: '<url>',
         async execute({ sock, msg, from, args }) {
-            const q = args.join(' ').trim();
-            if (!q) return sock.sendMessage(from, { text: 'Usage: .code discord bot in js' }, { quoted: msg });
+            const url = args[0];
+            if (!url || !/^https?:\/\//i.test(url)) return sock.sendMessage(from, { text: 'Usage: .webintel https://example.com' }, { quoted: msg });
             try {
-                const answer = await askGroq(`Write clean code for: ${q}. Reply with code and brief explanation.`, 'You are an expert programmer.', 500);
-                await sock.sendMessage(from, { text: answer.slice(0, 1800) }, { quoted: msg });
+                const html = await fetchUrlText(url);
+                const plain = stripHtml(html).slice(0, 3000);
+                const summary = await askGroq(`Summarize this webpage and list main intel:\n${plain}`, 'You analyze webpages.', 400);
+                await sock.sendMessage(from, { text: `🌐 *INTEL: ${url}*\n\n${summary}` }, { quoted: msg });
             } catch (e) {
-                await sock.sendMessage(from, { text: `CODE ERROR : ${e.message}` }, { quoted: msg });
-            }
-        }
-    },
-    {
-        name: 'explain',
-        aliases: ['elaborate'],
-        category: 'AI',
-        description: 'Explain a topic simply.',
-        usage: '<topic>',
-        async execute({ sock, msg, from, args }) {
-            const q = args.join(' ').trim();
-            if (!q) return sock.sendMessage(from, { text: 'Usage: .explain black hole' }, { quoted: msg });
-            try {
-                const answer = await askGroq(`Explain simply in 3 bullet points: ${q}`, 'You explain things simply.');
-                await sock.sendMessage(from, { text: answer.slice(0, 1500) }, { quoted: msg });
-            } catch (e) {
-                await sock.sendMessage(from, { text: `EXPLAIN ERROR : ${e.message}` }, { quoted: msg });
+                await sock.sendMessage(from, { text: `❌ ${e.message}` }, { quoted: msg });
             }
         }
     }
@@ -195,3 +313,5 @@ module.exports = [
 
 module.exports.handleAI = handleAI;
 module.exports.askGroq = askGroq;
+module.exports.handleNaturalTask = handleNaturalTask;
+module.exports.generateCodeAndAsk = generateCodeAndAsk;
