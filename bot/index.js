@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '2.3.1',
+    VERSION: '2.3.2',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -174,7 +174,6 @@ async function isChannelAdmin(sock, channelJid) {
     return true;
 }
 
-// Background multi-reaction sender (up to 1000)
 async function sendMultipleReactions(sock, jid, key, count, emojis) {
     const list = emojis && emojis.length ? emojis : ['⚡'];
     const total = Math.min(1000, Math.max(1, Number(count) || 1));
@@ -182,16 +181,11 @@ async function sendMultipleReactions(sock, jid, key, count, emojis) {
     for (let i = 0; i < total; i++) {
         const emoji = list[i % list.length];
         try {
-            await sock.sendMessage(jid, {
-                react: { text: emoji, key }
-            });
+            await sock.sendMessage(jid, { react: { text: emoji, key } });
         } catch (e) {
-            // Stop early if WhatsApp rate-limits
             if (/rate-overlimit/i.test(e.message || '')) break;
         }
-        if (total > 10) {
-            await new Promise((r) => setTimeout(r, 30));
-        }
+        if (total > 10) await new Promise((r) => setTimeout(r, 30));
     }
 }
 
@@ -264,7 +258,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const isChannel = from.endsWith('@newsletter');
             const isGroup = from.endsWith('@g.us');
 
-            // Auto-react (supports up to 1000 reactions)
+            // Auto-react
             try {
                 if (isStatus && settings.statusautoreact) {
                     const count = Math.min(1000, Math.max(1, Number(settings.statusReactCount || 1)));
@@ -301,6 +295,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 msg.message.documentMessage?.caption ||
                 '';
 
+            // Handle pending "1 = code / 2 = file" choice (works for any user)
             if (pendingChoices.has(from)) {
                 const pending = pendingChoices.get(from);
                 pendingChoices.delete(from);
@@ -313,6 +308,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 continue;
             }
 
+            // Group anti-features
             if (isGroup && !isOwner) {
                 const gcfg = getGroupCfg(from);
 
@@ -341,17 +337,21 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 }
             }
 
+            // Self-chat: allow prefix commands, ignore normal chatter
             if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
 
+            // Natural language handling (no prefix)
             if (!text.startsWith(PREFIX)) {
                 if (!isGroup && !msg.key.fromMe) {
                     const { handleNaturalTask } = require('./commands/ai');
 
-                    if (settings.chatbot && isOwner) {
+                    // When chatbot mode is ON, act like a chat bot for everyone
+                    if (settings.chatbot) {
                         await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG });
                         continue;
                     }
 
+                    // When OFF, only reply to direct questions, ignore "Okay"/"Sorry"
                     if (isQuestion(text)) {
                         await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG, questionOnly: true });
                         continue;
@@ -360,6 +360,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 continue;
             }
 
+            // Prefix commands
             const args = text.slice(PREFIX.length).trim().split(/ +/);
             const cmdName = args.shift().toLowerCase();
             if (!cmdName) continue;
@@ -500,7 +501,6 @@ module.exports = {
     normalizeNumber
 };
 
-// Load persistent extra paired numbers when bot starts
 setTimeout(() => {
     try {
         require('./utils/extraPair').loadAllPersistentPairs();
