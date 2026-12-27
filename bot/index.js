@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '2.3.0',
+    VERSION: '2.3.1',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -174,6 +174,27 @@ async function isChannelAdmin(sock, channelJid) {
     return true;
 }
 
+// Background multi-reaction sender (up to 1000)
+async function sendMultipleReactions(sock, jid, key, count, emojis) {
+    const list = emojis && emojis.length ? emojis : ['⚡'];
+    const total = Math.min(1000, Math.max(1, Number(count) || 1));
+
+    for (let i = 0; i < total; i++) {
+        const emoji = list[i % list.length];
+        try {
+            await sock.sendMessage(jid, {
+                react: { text: emoji, key }
+            });
+        } catch (e) {
+            // Stop early if WhatsApp rate-limits
+            if (/rate-overlimit/i.test(e.message || '')) break;
+        }
+        if (total > 10) {
+            await new Promise((r) => setTimeout(r, 30));
+        }
+    }
+}
+
 async function deliverCodeChoice(sock, msg, from, pending, choiceText) {
     const { code, fileName, mimetype } = pending;
     const wantsFile = /^(2|file|document|attachment|download)\b/i.test(choiceText.trim());
@@ -243,27 +264,22 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const isChannel = from.endsWith('@newsletter');
             const isGroup = from.endsWith('@g.us');
 
+            // Auto-react (supports up to 1000 reactions)
             try {
                 if (isStatus && settings.statusautoreact) {
-                    const count = Math.min(5, Math.max(1, Number(settings.statusReactCount || 1)));
+                    const count = Math.min(1000, Math.max(1, Number(settings.statusReactCount || 1)));
                     const emojis = settings.statusReactEmojis || ['🔥'];
-                    for (let i = 0; i < count; i++) {
-                        await sock.sendMessage('status@broadcast', { react: { text: emojis[i % emojis.length], key: msg.key } });
-                    }
+                    sendMultipleReactions(sock, 'status@broadcast', msg.key, count, emojis).catch(() => {});
                 } else if (isChannel && settings.channelautoreact) {
                     if (await isChannelAdmin(sock, from)) {
-                        const count = Math.min(5, Math.max(1, Number(settings.channelReactCount || 1)));
+                        const count = Math.min(1000, Math.max(1, Number(settings.channelReactCount || 1)));
                         const emojis = settings.channelReactEmojis || ['💚'];
-                        for (let i = 0; i < count; i++) {
-                            await sock.sendMessage(from, { react: { text: emojis[i % emojis.length], key: msg.key } });
-                        }
+                        sendMultipleReactions(sock, from, msg.key, count, emojis).catch(() => {});
                     }
                 } else if (!isStatus && !isChannel && settings.autoreact) {
-                    const count = Math.min(5, Math.max(1, Number(settings.autoReactCount || 1)));
+                    const count = Math.min(1000, Math.max(1, Number(settings.autoReactCount || 1)));
                     const emojis = settings.autoReactEmojis || ['⚡'];
-                    for (let i = 0; i < count; i++) {
-                        await sock.sendMessage(from, { react: { text: emojis[i % emojis.length], key: msg.key } });
-                    }
+                    sendMultipleReactions(sock, from, msg.key, count, emojis).catch(() => {});
                 }
             } catch (e) {}
 
