@@ -17,8 +17,10 @@ const BOT_CONFIG = {
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
     PREFIX: '.',
-    // Local bot image uploaded in public/bot.jpg
     BOT_IMAGE_URL: './public/bot.jpg',
+    GROQ_API_KEY: process.env.GROQ_API_KEY || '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',
+    GROQ_MODEL: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    GROQ_FALLBACK_MODEL: 'llama-3.1-8b-instant',
     START_TIME: Date.now()
 };
 
@@ -173,7 +175,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const isChannel = from.endsWith('@newsletter');
             const isGroup = from.endsWith('@g.us');
 
-            // Auto-react features (real reactions)
+            // Auto-react features
             try {
                 if (isStatus && settings.statusautoreact) {
                     await sock.sendMessage('status@broadcast', {
@@ -239,10 +241,10 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 }
             }
 
-            // Self-chat: allow prefix commands, ignore normal chatter
+            // Self-chat: allow prefix commands, ignore normal chatter (prevents AI loop)
             if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
 
-            // Handle AI / non-prefix private messages
+            // Handle AI / non-prefix private messages from other users
             if (!text.startsWith(PREFIX) && !isGroup && !msg.key.fromMe) {
                 const { handleAI } = require('./commands/ai');
                 try { await handleAI(sock, msg, text, from); } catch (e) {}
@@ -307,7 +309,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
         }
     });
 
-    // Group participant join/leave welcome & goodbye (real messages)
+    // Group participant join/leave welcome & goodbye
     sock.ev.on('group-participants.update', async (update) => {
         try {
             const { id, participants, action } = update;
@@ -337,7 +339,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
     });
 }
 
-// ================= STANDALONE START BOT (bot/index.js) =================
+// ================= STANDALONE START BOT =================
 async function startBot(existingSock = null) {
     if (existingSock) {
         attachBotHandlers(existingSock, 'standalone', 1, BOT_CONFIG.OWNER_NUMBER);
