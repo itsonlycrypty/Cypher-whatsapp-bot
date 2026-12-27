@@ -1,9 +1,9 @@
 function topHeader(title = 'CYPHER') {
-    return `╭──────〔 ${title} 〕───────•○`;
+    return `╭──〔 ${title} 〕──•○`;
 }
 
 function bottomBox() {
-    return `╰─────────────────────────•○`;
+    return `╰────────────────•○`;
 }
 
 function field(label, value = '') {
@@ -12,9 +12,9 @@ function field(label, value = '') {
 
 function section(title, lines = []) {
     return [
-        `╭─〈 ${title} 〉─→`,
-        ...lines.map((l) => `┃ ${l}`),
-        `╰─────────────•○`
+        `╭─〈 ${title} 〉──`,
+        ...lines.map((l) => `│ ${l}`),
+        `╰──────────•○`
     ].join('\n');
 }
 
@@ -68,17 +68,17 @@ function updatePanel({
         '',
         '〔 ⚡ COMMAND UPDATE 〕',
         '',
-        `┃ «${message}»`,
+        `│ «${message}»`,
         '',
         '〔 📌 USAGE 〕',
         '',
-        `┃ «✦ COMMAND : ${usage}»`,
+        `│ «✦ COMMAND : ${usage}»`,
         '',
         '〔 🔗 INFO 〕',
         '',
-        `┃ «${footer}»`,
+        `│ «${footer}»`,
         '',
-        '┃ «THANK YOU FOR YOUR SUPPORT ♡»',
+        '│ «THANK YOU FOR YOUR SUPPORT ♡»',
         '',
         `© ${botName}`
     ].join('\n');
