@@ -89,6 +89,66 @@ ${sections}
         }
     },
     {
+        name: 'pairtemp',
+        aliases: ['pair-temp', 'temppair'],
+        category: 'OWNER',
+        ownerOnly: true,
+        description: 'Temporarily pair another WhatsApp number. Ends on disconnect or bot restart.',
+        usage: '<number>',
+        async execute({ sock, msg, from, args }) {
+            let number = (args[0] || '').replace(/\D/g, '');
+            if (number.startsWith('0')) number = number.substring(1);
+            if (!number || number.length < 10) {
+                return sock.sendMessage(from, { text: 'Usage: .pairtemp 2348012345678' }, { quoted: msg });
+            }
+
+            const { createExtraPair } = require('../utils/extraPair');
+            try {
+                const res = await createExtraPair({ currentSock: sock, number, temporary: true });
+                await sock.sendMessage(from, {
+                    text:
+`🔐 TEMP PAIR CODE for +${number}: *${res.code}*
+
+${res.sentToTarget ? `Code also sent to +${number} on WhatsApp.` : 'Could not DM target; share code manually.'}
+
+⚠️ Temporary session: if the bot goes offline/restarts or disconnects, the pairing ends.`
+                }, { quoted: msg });
+            } catch (e) {
+                await sock.sendMessage(from, { text: `Pairtemp error: ${e.message}` }, { quoted: msg });
+            }
+        }
+    },
+    {
+        name: 'pair',
+        aliases: ['pairperm', 'pairuser'],
+        category: 'OWNER',
+        ownerOnly: true,
+        description: 'Pair another WhatsApp number persistently and send code to that user.',
+        usage: '<number>',
+        async execute({ sock, msg, from, args }) {
+            let number = (args[0] || '').replace(/\D/g, '');
+            if (number.startsWith('0')) number = number.substring(1);
+            if (!number || number.length < 10) {
+                return sock.sendMessage(from, { text: 'Usage: .pair 2348012345678' }, { quoted: msg });
+            }
+
+            const { createExtraPair } = require('../utils/extraPair');
+            try {
+                const res = await createExtraPair({ currentSock: sock, number, temporary: false });
+                await sock.sendMessage(from, {
+                    text:
+`🔐 PAIR CODE for +${number}: *${res.code || 'ALREADY REGISTERED'}*
+
+${res.sentToTarget ? `Code sent to +${number} via WhatsApp.` : ''}
+
+✅ Persistent session: reconnects automatically after bot restarts.`
+                }, { quoted: msg });
+            } catch (e) {
+                await sock.sendMessage(from, { text: `Pair error: ${e.message}` }, { quoted: msg });
+            }
+        }
+    },
+    {
         name: 'alive',
         aliases: ['statusbot', 'online'],
         category: 'OWNER',
@@ -469,7 +529,7 @@ ${sections}
         async execute({ sock, msg, from }) {
             let removed = 0;
             for (const f of fs.readdirSync(os.tmpdir())) {
-                if (f.startsWith('pair-')) {
+                if (f.startsWith('pair-') || f.startsWith('cypher-temp-pair-')) {
                     try { fs.rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true }); removed++; } catch (e) {}
                 }
             }
@@ -716,7 +776,7 @@ ${sections}
         category: 'OWNER',
         description: 'List owner management commands.',
         async execute({ sock, msg, from }) {
-            await sock.sendMessage(from, { text: 'Owner: .ping .menu .alive .owner .account .uptime .speed .setpp .setbio .block .unblock .listblocked .broadcast .eval .exec .update .restart .shutdown .reload .sysinfo .cpu .ram .maintenance .setprefix .setbotname .setownername' }, { quoted: msg });
+            await sock.sendMessage(from, { text: 'Owner: .ping .menu .pairtemp .pair .alive .owner .account .uptime .speed .setpp .setbio .block .unblock .listblocked .broadcast .eval .exec .update .restart .shutdown .reload .sysinfo .cpu .ram .maintenance .setprefix .setbotname .setownername' }, { quoted: msg });
         }
     },
     {
