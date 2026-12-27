@@ -33,7 +33,7 @@ module.exports = [
         name: 'menu',
         aliases: ['help', 'cmds', 'commands'],
         category: 'OWNER',
-        description: 'Show all commands grouped by category with bot image.',
+        description: 'Show all commands grouped vertically with bot image in one message.',
         async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME, DEVELOPER, VERSION, commands, BOT_CONFIG, getImagePayload }) {
             const all = commands || require('./index').commands;
             const unique = [...new Set(all.values())];
@@ -77,15 +77,12 @@ ${sections}
 
 © POWERED BY ${BOT_NAME}`;
 
-            // Send image and menu caption together in ONE message
             const img = BOT_CONFIG?.BOT_IMAGE_URL;
             if (img) {
                 const helper = getImagePayload || require('../index').getImagePayload;
                 const payload = helper ? helper(img) : null;
                 if (payload) {
-                    try {
-                        return await sock.sendMessage(from, { ...payload, caption: text }, { quoted: msg });
-                    } catch (e) {}
+                    return sock.sendMessage(from, { ...payload, caption: text }, { quoted: msg });
                 }
             }
             await sock.sendMessage(from, { text }, { quoted: msg });
@@ -276,7 +273,7 @@ ${sections}
         category: 'OWNER',
         ownerOnly: true,
         description: 'Set WhatsApp profile picture from URL or quoted image.',
-        usage: '<image url> (or reply to image with .setpp)',
+        usage: '<image url>',
         async execute({ sock, msg, from, args }) {
             const url = args[0];
             const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
