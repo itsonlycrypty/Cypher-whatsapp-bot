@@ -1,5 +1,11 @@
-const https = require('https');
-const { BOT_CONFIG } = require('../index');
+let BOT_CONFIG = {
+    GROQ_API_KEY: process.env.GROQ_API_KEY || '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',
+    GROQ_MODEL: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile'
+};
+try {
+    const idx = require('../index');
+    if (idx && idx.BOT_CONFIG) BOT_CONFIG = idx.BOT_CONFIG;
+} catch (e) {}
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
@@ -83,6 +89,7 @@ function stripHtml(html) {
 
 function fetchUrlText(url) {
     return new Promise((resolve, reject) => {
+        const https = require('https');
         const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'CYPHER-Bot/2.0' } }, (res) => {
             let data = '';
             res.on('data', (c) => (data += c));
@@ -102,7 +109,6 @@ async function generateCodeAndAsk(sock, msg, from, pendingChoices, requestText) 
             1200
         );
 
-        // Extract code block if wrapped in ```
         let code = answer;
         const m = answer.match(/```(?:\w+)?\n([\s\S]*?)```/);
         if (m) code = m[1].trim();
@@ -113,7 +119,7 @@ async function generateCodeAndAsk(sock, msg, from, pendingChoices, requestText) 
         if (lower.includes('html') || lower.includes('website') || lower.includes('portfolio') || lower.includes('landing')) {
             fileName = 'index.html';
             mimetype = 'text/html';
-        } else if (lower.includes('javascript') || lower.includes(' node') || lower.includes('.js')) {
+        } else if (lower.includes('javascript') || lower.includes('node') || lower.includes('.js')) {
             fileName = 'script.js';
             mimetype = 'application/javascript';
         } else if (lower.includes('python') || lower.includes('.py')) {
@@ -145,7 +151,7 @@ Reply *1* or *2*.`
     }
 }
 
-async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG, questionOnly = false }) {
+async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG: cfg, questionOnly = false }) {
     const clean = (text || '').trim();
     if (!clean) return;
 
@@ -153,9 +159,7 @@ async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoice
 
     // 1. Code / website / tool / portfolio / script generation
     if (/\b(code|website|portfolio|landing page|html|javascript|python|script|tool|app|build me|create a)\b/i.test(lower)) {
-        if (questionOnly && !/\b(code|website|portfolio|html|script|tool)\b/i.test(lower)) {
-            // allow fall through to Q&A
-        } else {
+        if (!(questionOnly && !/\b(code|website|portfolio|html|script|tool)\b/i.test(lower))) {
             return generateCodeAndAsk(sock, msg, from, pendingChoices, clean);
         }
     }
@@ -187,9 +191,10 @@ async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoice
     // 4. Normal AI answer
     try {
         const answer = await askGroq(clean);
-        await sock.sendMessage(from, { text: `AI : ${answer.slice(0, 1800)}` }, { quoted: msg });
+        await sock.sendMessage(from, { text: `${answer.slice(0, 1800)}` }, { quoted: msg });
     } catch (e) {
         console.error('AI error:', e.message);
+        await sock.sendMessage(from, { text: `AI Error: ${e.message}` }, { quoted: msg });
     }
 }
 
@@ -224,22 +229,45 @@ module.exports = [
     },
     {
         name: 'chatbot',
-        aliases: ['ai-chat', 'autochat'],
+        aliases: ['ai-chat', 'autochat', 'agent'],
         category: 'AI',
-        ownerOnly: true,
-        description: 'Turn AI natural-language agent mode ON/OFF (paired owner only).',
-        usage: 'on | off',
-        async execute({ sock, msg, from, args, getSettings, saveSettings, isOwner }) {
-            if (!isOwner) {
-                return sock.sendMessage(from, { text: 'Only the paired bot owner can toggle chatbot mode.' }, { quoted: msg });
-            }
+        description: 'Chat with AI or tell it to perform a task. Anyone can use .chatbot <task>.',
+        usage: '<message/task> | on/off (owner only)',
+        async execute({ sock, msg, from, args, text, getSettings, saveSettings, isOwner, pendingChoices, BOT_CONFIG: cfg }) {
             const sub = (args[0] || '').toLowerCase();
             const s = getSettings();
-            if (sub === 'on') s.chatbot = true;
-            else if (sub === 'off') s.chatbot = false;
-            else s.chatbot = !s.chatbot;
-            saveSettings(s);
-            await sock.sendMessage(from, { text: `CHATBOT AGENT MODE : ${s.chatbot ? 'ON (talk naturally: code, websites, images, intel)' : 'OFF (answers direct questions only)'}` }, { quoted: msg });
+
+            // Owner mode toggles
+            if (sub === 'on' || sub === 'off' || sub === 'status') {
+                if (!isOwner) {
+                    return sock.sendMessage(from, {
+                        text: 'Only the paired bot owner can toggle global chatbot mode.\nUse .chatbot <your question/task> to talk to the AI.'
+                    }, { quoted: msg });
+                }
+                if (sub === 'on') s.chatbot = true;
+                else if (sub === 'off') s.chatbot = false;
+                if (sub !== 'status') saveSettings(s);
+                return sock.sendMessage(from, {
+                    text: `CHATBOT MODE : ${s.chatbot ? 'ON (auto-replies naturally in DMs)' : 'OFF (use .chatbot <task> or direct questions)'}`
+                }, { quoted: msg });
+            }
+
+            // Otherwise treat everything after .chatbot as a task/prompt
+            const prompt = text.replace(/^\.(chatbot|ai-chat|autochat|agent)\s*/i, '').trim();
+            if (!prompt) {
+                return sock.sendMessage(from, {
+                    text:
+`Usage:
+.chatbot <message/task>
+Examples:
+.chatbot hey
+.chatbot code a portfolio website in html
+.chatbot generate an image of a cyber city
+.chatbot summarize https://example.com`
+                }, { quoted: msg });
+            }
+
+            await handleNaturalTask({ sock, msg, text: prompt, from, isOwner, pendingChoices, BOT_CONFIG: cfg });
         }
     },
     {
