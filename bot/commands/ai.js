@@ -16,17 +16,11 @@ let cachedValidModels = null;
 
 async function getWorkingModels(apiKey) {
     if (cachedValidModels && cachedValidModels.length) return cachedValidModels;
-
     try {
-        const res = await fetch(GROQ_MODELS_URL, {
-            headers: { Authorization: `Bearer ${apiKey}` }
-        });
+        const res = await fetch(GROQ_MODELS_URL, { headers: { Authorization: `Bearer ${apiKey}` } });
         const data = await res.json();
         if (res.ok && Array.isArray(data.data)) {
-            const ids = data.data
-                .map((m) => m.id)
-                .filter((id) => !/whisper|tts|guard|vision/i.test(id));
-
+            const ids = data.data.map((m) => m.id).filter((id) => !/whisper|tts|guard|vision/i.test(id));
             const sorted = [
                 ...PREFERRED_MODELS.filter((m) => ids.includes(m)),
                 ...ids.filter((m) => !PREFERRED_MODELS.includes(m))
@@ -37,14 +31,12 @@ async function getWorkingModels(apiKey) {
             }
         }
     } catch (e) {}
-
     return PREFERRED_MODELS;
 }
 
 async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, witty WhatsApp assistant created by Crypty. Keep replies clear, concise, and under 150 words unless asked for more.', maxTokens = 350) {
     const apiKey = process.env.GROQ_API_KEY || BOT_CONFIG.GROQ_API_KEY;
     const models = await getWorkingModels(apiKey);
-
     let lastError = 'Groq request failed';
 
     for (const model of models) {
@@ -65,18 +57,13 @@ async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, wit
                     max_tokens: maxTokens
                 })
             });
-
             const data = await res.json();
             if (!res.ok) {
                 const errMsg = data?.error?.message || `HTTP ${res.status}`;
                 lastError = errMsg;
-                // If model is invalid/decommissioned, try next
-                if (/does not exist|decommissioned|not have access|model_not_found/i.test(errMsg)) {
-                    continue;
-                }
+                if (/does not exist|decommissioned|not have access|model_not_found/i.test(errMsg)) continue;
                 continue;
             }
-
             const reply = data?.choices?.[0]?.message?.content?.trim();
             if (reply) return reply;
             lastError = 'Empty AI response';
@@ -84,7 +71,6 @@ async function askGroq(prompt, systemPrompt = 'You are CYPHER v2, a helpful, wit
             lastError = err.message;
         }
     }
-
     throw new Error(lastError);
 }
 
@@ -92,12 +78,10 @@ async function handleAI(sock, msg, text, from) {
     const clean = (text || '').trim();
     if (!clean) return;
     const prompt = clean.startsWith('ai ') ? clean.slice(3).trim() : clean;
-
     try {
         const answer = await askGroq(prompt);
         await sock.sendMessage(from, { text: `AI : ${answer.slice(0, 1800)}` }, { quoted: msg });
     } catch (e) {
-        // Silent fail for auto-replies so it doesn't spam errors
         console.error('Auto-AI error:', e.message);
     }
 }
@@ -126,8 +110,8 @@ module.exports = [
         category: 'AI',
         description: 'Turn AI auto-reply chat bot mode ON/OFF.',
         usage: 'on | off',
-        async execute({ sock, msg, from, args, getSettings, saveSettings, isWhitelisted, senderNumber, OWNER_NUMBER }) {
-            if (!isWhitelisted(senderNumber) && senderNumber !== OWNER_NUMBER) {
+        async execute({ sock, msg, from, args, getSettings, saveSettings, isOwner }) {
+            if (!isOwner) {
                 return sock.sendMessage(from, { text: 'Only the bot owner can toggle chatbot mode.' }, { quoted: msg });
             }
             const sub = (args[0] || '').toLowerCase();
@@ -148,16 +132,10 @@ module.exports = [
         async execute({ sock, msg, from, args }) {
             const prompt = args.join(' ').trim();
             if (!prompt) return sock.sendMessage(from, { text: 'Usage: .imagine cyber city at night' }, { quoted: msg });
-
             let enhanced = prompt;
             try {
-                enhanced = await askGroq(
-                    `Rewrite this into a vivid, detailed image generation prompt (max 30 words). Reply with only the prompt: ${prompt}`,
-                    'You write concise, visually rich image prompts.',
-                    60
-                );
+                enhanced = await askGroq(`Rewrite this into a vivid, detailed image generation prompt (max 30 words). Reply with only the prompt: ${prompt}`, 'You write concise, visually rich image prompts.', 60);
             } catch (e) {}
-
             const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=768&height=768&nologo=true`;
             await sock.sendMessage(from, { image: { url }, caption: `AI IMAGE : ${enhanced}` }, { quoted: msg });
         }
@@ -176,6 +154,40 @@ module.exports = [
                 await sock.sendMessage(from, { text: `SUMMARY :\n${answer.slice(0, 1200)}` }, { quoted: msg });
             } catch (e) {
                 await sock.sendMessage(from, { text: `SUMMARIZE ERROR : ${e.message}` }, { quoted: msg });
+            }
+        }
+    },
+    {
+        name: 'code',
+        aliases: ['program'],
+        category: 'AI',
+        description: 'Write code with AI.',
+        usage: '<task>',
+        async execute({ sock, msg, from, args }) {
+            const q = args.join(' ').trim();
+            if (!q) return sock.sendMessage(from, { text: 'Usage: .code discord bot in js' }, { quoted: msg });
+            try {
+                const answer = await askGroq(`Write clean code for: ${q}. Reply with code and brief explanation.`, 'You are an expert programmer.', 500);
+                await sock.sendMessage(from, { text: answer.slice(0, 1800) }, { quoted: msg });
+            } catch (e) {
+                await sock.sendMessage(from, { text: `CODE ERROR : ${e.message}` }, { quoted: msg });
+            }
+        }
+    },
+    {
+        name: 'explain',
+        aliases: ['elaborate'],
+        category: 'AI',
+        description: 'Explain a topic simply.',
+        usage: '<topic>',
+        async execute({ sock, msg, from, args }) {
+            const q = args.join(' ').trim();
+            if (!q) return sock.sendMessage(from, { text: 'Usage: .explain black hole' }, { quoted: msg });
+            try {
+                const answer = await askGroq(`Explain simply in 3 bullet points: ${q}`, 'You explain things simply.');
+                await sock.sendMessage(from, { text: answer.slice(0, 1500) }, { quoted: msg });
+            } catch (e) {
+                await sock.sendMessage(from, { text: `EXPLAIN ERROR : ${e.message}` }, { quoted: msg });
             }
         }
     }
