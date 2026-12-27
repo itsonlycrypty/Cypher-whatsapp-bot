@@ -50,9 +50,9 @@ const SERVERS = [
     { id: 'ap-singapore', name: 'Asia - Singapore', region: 'SG', code: 'ap-south-1', host: 'aws.amazon.com', speed: 'Standard', basePing: 135 }
 ];
 
-const activeBots = new Map();      // botId -> { sock, connected, slot, userKey, ping }
-const pairingCache = new Map();    // botId -> { code, sock, pairing }
-const reconnectTimers = new Map(); // botId -> timer
+const activeBots = new Map();
+const pairingCache = new Map();
+const reconnectTimers = new Map();
 
 const FALLBACK_WA_VERSION = [2, 3000, 1042466098];
 
@@ -263,11 +263,10 @@ app.get('/api/user/bots', (req, res) => {
     });
 });
 
-// ========== MESSAGE HANDLER (supports .menu in self-chat too) ==========
+// ========== MESSAGE HANDLER ==========
 function attachBotHandlers(sock, botId, slotNum, phone) {
     const PREFIX = '.';
     const OWNER_NUMBER = (phone || '').replace(/\D/g, '');
-    const selfJid = `${OWNER_NUMBER}@s.whatsapp.net`;
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (type !== 'notify') return;
@@ -284,16 +283,14 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 msg.message.conversation ||
                 msg.message.extendedTextMessage?.text ||
                 msg.message.imageMessage?.caption ||
+                msg.message.videoMessage?.caption ||
                 '';
             if (!text) continue;
 
-            // Allow commands from other numbers AND from the linked account itself (self-chat)
-            if (msg.key.fromMe) {
-                const isSelfChat = from === selfJid || from === sock.user?.id?.split(':')[0] + '@s.whatsapp.net';
-                if (!isSelfChat || !text.startsWith(PREFIX)) continue;
-            }
+            // Allow commands in self-chat when fromMe is true and starts with prefix
+            if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
 
-            if (!text.startsWith(PREFIX) && !from.endsWith('@g.us')) {
+            if (!text.startsWith(PREFIX) && !from.endsWith('@g.us') && !msg.key.fromMe) {
                 try { await handleAI(sock, msg, text, from); } catch (e) {}
                 continue;
             }
@@ -316,10 +313,11 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                     text,
                     PREFIX,
                     OWNER_NUMBER,
-                    BOT_NAME: `CYPHER v2 (Slot ${slotNum})`,
+                    BOT_NAME: 'CYPHER',
                     VERSION: '2.0.0',
                     OWNER_NAME: 'Crypty',
                     DEVELOPER: 'Mole',
+                    SLOT: slotNum,
                     START_TIME: Date.now(),
                     isWhitelisted: () => true,
                     loadWhitelist: () => [OWNER_NUMBER],
@@ -332,15 +330,28 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
     });
 }
 
-// ========== PAIRING SUCCESS MESSAGE ==========
-async function sendWelcomeMessage(sock, phone) {
+// ========== WELCOME PANEL (HONTIX STYLE) ==========
+async function sendWelcomeMessage(sock, phone, slotNum = 1) {
     try {
         const jid = `${phone}@s.whatsapp.net`;
         const text =
-            `*CYPHER v2 Connected Successfully*\n\n` +
-            `Your WhatsApp bot is now *ONLINE 24/7*.\n\n` +
-            `Type *.menu* to view all available commands.\n` +
-            `Try *.alive* or *.ping* too.`;
+`╭──────〔 CYPHER 〕───────•○
+├✦ STATUS : 🟢 ONLINE
+├✦ MODE : MULTI-SESSION
+├✦ PLATFORM : WHATSAPP
+├✦ SLOT : ${slotNum}
+╰─────────────────────────•○
+
+«✦ CYPHER IS NOW ONLINE !»
+
+❄ YOUR NUMBER IS CONNECTED AND READY 24/7.
+
+╭─〈 CONNECT 〉─→
+│ ✦ Type *.menu* to view all commands.
+│ ✦ Try *.alive* or *.ping* too.
+╰─────────────•○
+
+© POWERED BY CYPHER`;
         await sock.sendMessage(jid, { text });
         console.log(`Welcome message sent to +${phone}`);
     } catch (e) {
@@ -349,18 +360,23 @@ async function sendWelcomeMessage(sock, phone) {
 }
 
 // ========== PERSISTENT CONNECTION / AUTO-RECONNECT ==========
-async function startSlotConnection(userKey, slotNum, opts = {}) {
+async function startSlotConnection(userKey, slotNum) {
     const botId = `${userKey}_slot${slotNum}`;
 
-    // Clear any pending reconnect timer
     if (reconnectTimers.has(botId)) {
         clearTimeout(reconnectTimers.get(botId));
         reconnectTimers.delete(botId);
     }
 
-    // If already connected, skip
+    // Close any dead/old socket before reconnecting
     const existing = activeBots.get(botId);
-    if (existing && existing.connected) return;
+    if (existing && existing.connected && existing.sock && existing.sock.ws && existing.sock.ws.readyState === 1) {
+        return;
+    }
+    if (existing) {
+        try { existing.sock.end(undefined); } catch (e) {}
+        activeBots.delete(botId);
+    }
 
     const db0 = loadDB();
     const user0 = db0.users[userKey];
@@ -401,7 +417,6 @@ async function startSlotConnection(userKey, slotNum, opts = {}) {
         sock.ev.on('creds.update', saveCreds);
         attachBotHandlers(sock, botId, slotNum, slot0.phone || creds.me.id);
 
-        // Register as active (not yet connected until 'open')
         activeBots.set(botId, {
             sock,
             connected: false,
@@ -421,14 +436,7 @@ async function startSlotConnection(userKey, slotNum, opts = {}) {
                 const db = loadDB();
                 if (db.users[userKey]?.slots?.[slotNum]) {
                     db.users[userKey].slots[slotNum].status = 'online';
-                    if (!db.users[userKey].slots[slotNum].welcomeSent) {
-                        db.users[userKey].slots[slotNum].welcomeSent = true;
-                        saveDB(db);
-                        const phoneToMsg = db.users[userKey].slots[slotNum].phone || slot0.phone;
-                        sendWelcomeMessage(sock, phoneToMsg);
-                    } else {
-                        saveDB(db);
-                    }
+                    saveDB(db);
                 }
             } else if (connection === 'close') {
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
@@ -441,7 +449,6 @@ async function startSlotConnection(userKey, slotNum, opts = {}) {
                 const s = u.slots[slotNum];
 
                 if (statusCode === DisconnectReason.loggedOut) {
-                    // Unpaired on phone
                     try { fs.rmSync(sessionDir, { recursive: true, force: true }); } catch (e) {}
                     s.status = 'unpaired';
                     s.phone = '';
@@ -458,8 +465,7 @@ async function startSlotConnection(userKey, slotNum, opts = {}) {
                 s.status = 'offline';
                 saveDB(db);
 
-                // Auto-reconnect 24/7 (handles 515 restartRequired and drops)
-                const delay = statusCode === DisconnectReason.restartRequired ? 1200 : 4000;
+                const delay = statusCode === DisconnectReason.restartRequired ? 1000 : 3500;
                 const timer = setTimeout(() => {
                     reconnectTimers.delete(botId);
                     const fresh = loadDB();
@@ -472,16 +478,14 @@ async function startSlotConnection(userKey, slotNum, opts = {}) {
         });
     } catch (e) {
         console.error(`[Slot ${slotNum}] Connect error:`, e.message);
-        const delay = 5000;
         const timer = setTimeout(() => {
             reconnectTimers.delete(botId);
             startSlotConnection(userKey, slotNum);
-        }, delay);
+        }, 5000);
         reconnectTimers.set(botId, timer);
     }
 }
 
-// On boot: reconnect all paired slots
 (async () => {
     const db = loadDB();
     for (const key of Object.keys(db.users)) {
@@ -531,7 +535,6 @@ app.post('/api/pair', async (req, res) => {
         } catch (e) {}
     }
 
-    // Clean stale files before fresh pairing
     try {
         fs.rmSync(sessionDir, { recursive: true, force: true });
         fs.mkdirSync(sessionDir, { recursive: true });
@@ -556,7 +559,6 @@ app.post('/api/pair', async (req, res) => {
 
         sock.ev.on('creds.update', saveCreds);
 
-        // Wait for QR event (WhatsApp ready) before requesting code
         await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error('QR timeout - WhatsApp did not become ready')), 12000);
             sock.ev.on('connection.update', (update) => {
@@ -599,16 +601,15 @@ app.post('/api/pair', async (req, res) => {
                 activeBots.set(botId, { sock, connected: true, slot: slotNum, userKey, ping: sv.basePing });
                 attachBotHandlers(sock, botId, slotNum, cleanPhone);
 
-                // Send pairing success message to user's own number
-                sendWelcomeMessage(sock, cleanPhone);
+                sendWelcomeMessage(sock, cleanPhone, slotNum);
             } else if (connection === 'close') {
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
                 console.log(`[Slot ${slotNum}] Pairing close code: ${statusCode}`);
                 pairingCache.delete(botId);
+                activeBots.delete(botId); // IMPORTANT: remove dead socket so reconnect works
 
                 if (statusCode === DisconnectReason.restartRequired) {
-                    // Normal after code linking: reconnect with saved creds
-                    setTimeout(() => startSlotConnection(userKey, slotNum), 1200);
+                    setTimeout(() => startSlotConnection(userKey, slotNum), 1000);
                 } else if (statusCode === DisconnectReason.loggedOut) {
                     try { fs.rmSync(sessionDir, { recursive: true, force: true }); } catch (e) {}
                     const db2 = loadDB();
@@ -629,7 +630,6 @@ app.post('/api/pair', async (req, res) => {
             }
         });
 
-        // Pairing timeout 2 min
         setTimeout(() => {
             if (pairingCache.has(botId)) {
                 pairingCache.delete(botId);
