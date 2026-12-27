@@ -1,55 +1,26 @@
-const os = require('os');
-
-module.exports = [
-    {
-        name: 'ping',
-        aliases: ['speed'],
-        description: 'Check bot response speed',
-        async execute({ sock, msg, from, START_TIME }) {
-            const uptime = Math.floor((Date.now() - START_TIME) / 1000);
-            const reply = `🏓 Pong!\n⏱ Uptime: ${uptime}s`;
-            await sock.sendMessage(from, { text: reply }, { quoted: msg });
-        }
-    },
-    {
-        name: 'alive',
-        aliases: ['status'],
-        description: 'Check if bot is alive',
-        async execute({ sock, msg, from, BOT_NAME, VERSION, OWNER_NAME, DEVELOPER, START_TIME }) {
-            const uptime = Math.floor((Date.now() - START_TIME) / 1000);
-            const text = `✅ *${BOT_NAME}* v${VERSION} is online!\n\n👤 Owner: ${OWNER_NAME}\n🛠 Dev: ${DEVELOPER}\n⏱ Uptime: ${uptime}s`;
-            await sock.sendMessage(from, { text }, { quoted: msg });
-        }
-    },
-    {
-        name: 'menu',
-        aliases: ['help'],
-        description: 'Show bot commands',
-        async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME }) {
-            const menu = `╭───「 *${BOT_NAME}* 」───
-│
-│ ${PREFIX}ping - Check speed
-│ ${PREFIX}alive - Bot status
-│ ${PREFIX}menu - Show this menu
-│ ${PREFIX}ai <text> - Ask AI
-│ ${PREFIX}joke - Random joke
-│
-╰───「 *${OWNER_NAME}* 」───`;
-            await sock.sendMessage(from, { text: menu }, { quoted: msg });
-        }
-    },
-    {
-        name: 'joke',
-        aliases: [],
-        description: 'Random joke',
-        async execute({ sock, msg, from }) {
-            const jokes = [
-                "Why don't skeletons fight each other? They don't have the guts.",
-                "I told my computer I needed a break, and it said 'No problem, I'll go to sleep.'",
-                "Why did the developer go broke? Because he used up all his cache."
-            ];
-            const joke = jokes[Math.floor(Math.random() * jokes.length)];
-            await sock.sendMessage(from, { text: `😂 ${joke}` }, { quoted: msg });
-        }
-    }
+const funCommands = [
+    { name: 'joke', aliases: ['jokes'], category: 'FUN', description: 'Random joke.', async execute({ sock, msg, from }) { const jokes = ["Why don't skeletons fight each other? They don't have the guts.", "I told my computer I needed a break, it said 'No problem, I'll sleep.'"]; await sock.sendMessage(from, { text: `😂 ${jokes[Math.floor(Math.random() * jokes.length)]}` }, { quoted: msg }); } },
+    { name: 'truth', aliases: [], category: 'FUN', description: 'Truth question.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'TRUTH: What is your biggest secret?' }, { quoted: msg }); } },
+    { name: 'dare', aliases: [], category: 'FUN', description: 'Dare challenge.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'DARE: Send a selfie right now.' }, { quoted: msg }); } },
+    { name: 'ship', aliases: ['love'], category: 'FUN', description: 'Ship two names.', usage: '<name1> <name2>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `SHIP: ${args.join(' ❤ ')} = 99%` }, { quoted: msg }); } },
+    { name: 'sim', aliases: ['simp'], category: 'FUN', description: 'Simp meter.', usage: '<name>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `SIMP METER (${args[0] || 'User'}): 87%` }, { quoted: msg }); } },
+    { name: 'rate', aliases: ['score'], category: 'FUN', description: 'Rate something.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `RATING: ${args.join(' ')} = 10/10` }, { quoted: msg }); } },
+    { name: '8ball', aliases: ['magic8'], category: 'FUN', description: 'Magic 8 ball.', usage: '<question>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `🎱 ${args.join(' ')} -> Yes, definitely.` }, { quoted: msg }); } },
+    { name: 'meme', aliases: [], category: 'FUN', description: 'Random meme.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'MEME: When the code finally builds.' }, { quoted: msg }); } },
+    { name: 'fact', aliases: ['facts'], category: 'FUN', description: 'Random fact.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'FACT: WhatsApp uses Signal Protocol for encryption.' }, { quoted: msg }); } },
+    { name: 'riddle', aliases: ['riddles'], category: 'FUN', description: 'Random riddle.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'RIDDLE: What has keys but no locks?' }, { quoted: msg }); } },
+    { name: 'roast', aliases: ['roasts'], category: 'FUN', description: 'Playful roast.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'ROAST: Your Wi-Fi called, it wants a break.' }, { quoted: msg }); } },
+    { name: 'compliment', aliases: ['praise'], category: 'FUN', description: 'Compliment someone.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'COMPLIMENT: You bring positive energy everywhere.' }, { quoted: msg }); } },
+    { name: 'pickupline', aliases: ['pickup'], category: 'FUN', description: 'Random pickup line.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Are you a Wi-Fi signal? Because I feel a strong connection.' }, { quoted: msg }); } },
+    { name: 'emojify', aliases: ['emoji'], category: 'FUN', description: 'Convert text to emojis.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: args.join(' ').split('').join(' ') }, { quoted: msg }); } },
+    { name: 'reverse', aliases: ['rev'], category: 'FUN', description: 'Reverse text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: args.join(' ').split('').reverse().join('') }, { quoted: msg }); } },
+    { name: 'upper', aliases: ['uppercase'], category: 'FUN', description: 'Uppercase text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: args.join(' ').toUpperCase() }, { quoted: msg }); } },
+    { name: 'lower', aliases: ['lowercase'], category: 'FUN', description: 'Lowercase text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: args.join(' ').toLowerCase() }, { quoted: msg }); } },
+    { name: 'fancy', aliases: ['font', 'style'], category: 'TEXTMAKER', description: 'Fancy text maker.', usage: '<text>', async execute({ sock, msg, from, args }) { const t = args.join(' '); await sock.sendMessage(from, { text: `✦ ${t.split('').join(' ')} ✦` }, { quoted: msg }); } },
+    { name: 'heading', aliases: ['header'], category: 'TEXTMAKER', description: 'Generate HONTIX-style heading.', usage: '<text>', async execute({ sock, msg, from, args }) { const t = (args.join(' ') || 'CYPHER').toUpperCase(); await sock.sendMessage(from, { text: `╭──────〔 ${t} 〕───────•○\n├✦ STATUS : 🟢 ONLINE\n├✦ MODE : MULTI-SESSION\n├✦ PLATFORM : WHATSAPP\n╰─────────────────────────•○` }, { quoted: msg }); } },
+    { name: 'glow', aliases: [], category: 'TEXTMAKER', description: 'Glow text style.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `✦•┈๑⋅⋯ ${args.join(' ')} ⋯⋅๑┈•✦` }, { quoted: msg }); } },
+    { name: 'neon', aliases: [], category: 'TEXTMAKER', description: 'Neon style text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `【 ${args.join(' ')} 】` }, { quoted: msg }); } },
+    { name: 'matrix', aliases: [], category: 'TEXTMAKER', description: 'Matrix style text.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `[ ${args.join(' ')} ]` }, { quoted: msg }); } }
 ];
+
+module.exports = funCommands;
