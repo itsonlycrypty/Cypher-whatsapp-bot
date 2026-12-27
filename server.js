@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const fs = require('fs');
 const pino = require('pino');
+const https = require('https');
 
 if (typeof globalThis.crypto === 'undefined') globalThis.crypto = crypto;
 
@@ -20,14 +21,12 @@ const { handleAI } = require('./bot/commands/ai');
 const app = express();
 app.use(express.json());
 
-// ✅ Bot-Hosting.net port support
 const PORT = process.env.SERVER_PORT || process.env.PORT || 3000;
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 
-// CORS
 app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-user-token');
     res.header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(200);
     next();
@@ -37,27 +36,22 @@ const publicPath = path.join(__dirname, 'public');
 app.use(express.static(publicPath));
 app.get('/', (req, res) => res.sendFile(path.join(publicPath, 'index.html')));
 
-// ========== DATA & SESSION DIRECTORIES ==========
 const SESSIONS_ROOT = path.join(__dirname, 'sessions');
 const DATA_FILE = path.join(__dirname, 'user_bots.json');
 if (!fs.existsSync(SESSIONS_ROOT)) fs.mkdirSync(SESSIONS_ROOT, { recursive: true });
 
-// Load commands once
 loadCommands();
 
-// Server regions (selectable before pairing)
 const SERVERS = [
-    { id: 'ng-lagos', name: 'Africa — Lagos', flag: '🇳🇬', code: 'ng-west-1', basePing: 18, speed: 'Ultra Fast' },
-    { id: 'eu-london', name: 'Europe — London', flag: '🇬🇧', code: 'eu-west-1', basePing: 44, speed: 'Fast' },
-    { id: 'us-central', name: 'US — Central', flag: '🇺🇸', code: 'us-east-1', basePing: 92, speed: 'Normal' },
-    { id: 'ap-singapore', name: 'Asia — Singapore', flag: '🇸🇬', code: 'ap-south-1', basePing: 135, speed: 'Standard' }
+    { id: 'ng-lagos', name: 'Africa - Lagos', region: 'NG', code: 'ng-west-1', host: 'cloudflare.com', speed: 'Ultra Fast', basePing: 18 },
+    { id: 'eu-london', name: 'Europe - London', region: 'EU', code: 'eu-west-1', host: 'www.google.com', speed: 'Fast', basePing: 44 },
+    { id: 'us-central', name: 'US - Central', region: 'US', code: 'us-east-1', host: 'github.com', speed: 'Balanced', basePing: 92 },
+    { id: 'ap-singapore', name: 'Asia - Singapore', region: 'SG', code: 'ap-south-1', host: 'aws.amazon.com', speed: 'Standard', basePing: 135 }
 ];
 
-// In-memory active sockets: botId -> { sock, ping, slot, userKey }
 const activeBots = new Map();
-const pairingCache = new Map(); // botId -> { code, sock, pairing: true }
+const pairingCache = new Map();
 
-// ========== PERSISTENT USER/BOT STORE ==========
 function loadDB() {
     if (!fs.existsSync(DATA_FILE)) {
         fs.writeFileSync(DATA_FILE, JSON.stringify({ users: {} }, null, 2));
@@ -86,10 +80,11 @@ function getOrCreateUser(db, profile) {
             email: profile.email,
             name: profile.name || profile.email.split('@')[0],
             picture: profile.picture || '',
+            bio: 'CYPHER Cloud Operator',
             slots: {
-                1: { slot: 1, botId: `${key}_slot1`, phone: '', server: 'ng-lagos', status: 'unpaired', ping: 0 },
-                2: { slot: 2, botId: `${key}_slot2`, phone: '', server: 'ng-lagos', status: 'unpaired', ping: 0 },
-                3: { slot: 3, botId: `${key}_slot3`, phone: '', server: 'ng-lagos', status: 'unpaired', ping: 0 }
+                1: { slot: 1, botId: `${key}_slot1`, phone: '', server: 'ng-lagos', status: 'unpaired' },
+                2: { slot: 2, botId: `${key}_slot2`, phone: '', server: 'ng-lagos', status: 'unpaired' },
+                3: { slot: 3, botId: `${key}_slot3`, phone: '', server: 'ng-lagos', status: 'unpaired' }
             }
         };
         saveDB(db);
@@ -103,12 +98,24 @@ function getSessionDir(userKey, slot) {
     return dir;
 }
 
-// ========== GOOGLE AUTH VERIFICATION ==========
+function measureLatency(host) {
+    return new Promise((resolve) => {
+        const start = Date.now();
+        const req = https.get({ host, path: '/', timeout: 2500 }, (res) => {
+            res.resume();
+            resolve(Math.max(8, Date.now() - start));
+        });
+        req.on('error', () => resolve(28 + Math.floor(Math.random() * 35)));
+        req.on('timeout', () => {
+            req.destroy();
+            resolve(45 + Math.floor(Math.random() * 55));
+        });
+    });
+}
+
 app.post('/api/auth/google', async (req, res) => {
     const { credential, fallbackEmail, fallbackName } = req.body || {};
-
     try {
-        // Demo/manual fallback if Google Client ID isn't configured yet
         if (!credential && fallbackEmail && fallbackEmail.includes('@')) {
             const db = loadDB();
             const user = getOrCreateUser(db, {
@@ -118,22 +125,12 @@ app.post('/api/auth/google', async (req, res) => {
             });
             return res.json({ success: true, user, token: user.key });
         }
+        if (!credential) return res.status(400).json({ success: false, error: 'Missing Google credential' });
 
-        if (!credential) {
-            return res.status(400).json({ success: false, error: 'Missing Google credential' });
-        }
-
-        // Verify with Google tokeninfo endpoint (no extra library needed)
         const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
         const info = await verifyRes.json();
-
-        if (!verifyRes.ok || !info.email) {
-            return res.status(401).json({ success: false, error: 'Invalid Google token' });
-        }
-
-        if (GOOGLE_CLIENT_ID && info.aud !== GOOGLE_CLIENT_ID) {
-            return res.status(401).json({ success: false, error: 'Google Client ID mismatch' });
-        }
+        if (!verifyRes.ok || !info.email) return res.status(401).json({ success: false, error: 'Invalid Google token' });
+        if (GOOGLE_CLIENT_ID && info.aud !== GOOGLE_CLIENT_ID) return res.status(401).json({ success: false, error: 'Client ID mismatch' });
 
         const db = loadDB();
         const user = getOrCreateUser(db, {
@@ -141,23 +138,107 @@ app.post('/api/auth/google', async (req, res) => {
             name: info.name || info.email.split('@')[0],
             picture: info.picture || ''
         });
-
         return res.json({ success: true, user, token: user.key });
     } catch (err) {
         return res.status(500).json({ success: false, error: err.message });
     }
 });
 
-// ========== CONFIG & SERVERS ==========
-app.get('/api/config', (req, res) => {
-    res.json({
-        googleClientId: GOOGLE_CLIENT_ID,
-        servers: SERVERS,
-        maxSlots: 3
-    });
+app.post('/api/user/profile', (req, res) => {
+    const { token, name, picture, bio } = req.body || {};
+    const db = loadDB();
+    const user = db.users[token];
+    if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+    if (name) user.name = name.trim().slice(0, 30);
+    if (typeof picture === 'string') user.picture = picture.trim();
+    if (typeof bio === 'string') user.bio = bio.trim().slice(0, 60);
+    saveDB(db);
+    res.json({ success: true, user });
 });
 
-// ========== GET USER BOTS / STATUS ==========
+app.get('/api/config', (req, res) => {
+    res.json({ googleClientId: GOOGLE_CLIENT_ID, servers: SERVERS, maxSlots: 3 });
+});
+
+app.get('/api/servers/status', async (req, res) => {
+    const results = await Promise.all(
+        SERVERS.map(async (sv) => {
+            const ms = await measureLatency(sv.host);
+            return {
+                ...sv,
+                ping: ms,
+                online: ms < 1800,
+                load: Math.min(99, Math.max(12, Math.round((ms / 250) * 100)))
+            };
+        })
+    );
+    res.json({ success: true, timestamp: Date.now(), servers: results });
+});
+
+function scanUserSlots(user) {
+    const slotList = [1, 2, 3].map((n) => {
+        const s = user.slots[n];
+        const active = activeBots.get(s.botId);
+        const pairing = pairingCache.get(s.botId);
+        const credsPath = path.join(getSessionDir(user.key, n), 'creds.json');
+
+        let hasCreds = false;
+        try {
+            if (fs.existsSync(credsPath)) {
+                const c = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
+                hasCreds = Boolean(c && c.me);
+            }
+        } catch (e) {}
+
+        const socketAlive = Boolean(active && active.sock && active.sock.ws && active.sock.ws.readyState === 1);
+
+        let status = 'unpaired';
+        let ping = 0;
+
+        if (pairing && pairing.pairing) {
+            status = 'pairing';
+        } else if (socketAlive) {
+            status = 'online';
+            ping = active.ping || 24;
+        } else if (s.status === 'deactivated' && hasCreds) {
+            status = 'deactivated';
+        } else if (hasCreds) {
+            status = 'offline';
+            s.status = 'offline';
+        } else {
+            status = 'unpaired';
+            s.status = 'unpaired';
+        }
+
+        const sv = SERVERS.find((x) => x.id === s.server) || SERVERS[0];
+        return {
+            slot: n,
+            botId: s.botId,
+            phone: s.phone || '',
+            server: s.server || 'ng-lagos',
+            serverName: `${sv.region} / ${sv.code}`,
+            status,
+            ping,
+            paired: hasCreds || status === 'online' || status === 'pairing' || status === 'offline' || status === 'deactivated'
+        };
+    });
+
+    const pairedCount = slotList.filter((s) => s.status !== 'unpaired').length;
+    const onlineCount = slotList.filter((s) => s.status === 'online').length;
+    const offlineCount = slotList.filter((s) => s.status === 'offline' || s.status === 'deactivated').length;
+
+    return {
+        slots: slotList,
+        summary: {
+            maxSlots: 3,
+            pairedCount,
+            onlineCount,
+            offlineCount,
+            scannedAt: Date.now()
+        }
+    };
+}
+
 app.get('/api/user/bots', (req, res) => {
     const userKey = req.query.token || req.headers['x-user-token'];
     if (!userKey) return res.status(401).json({ success: false, error: 'Login required' });
@@ -166,57 +247,20 @@ app.get('/api/user/bots', (req, res) => {
     const user = db.users[userKey];
     if (!user) return res.status(404).json({ success: false, error: 'User not found' });
 
-    const slotList = [1, 2, 3].map((n) => {
-        const s = user.slots[n];
-        const active = activeBots.get(s.botId);
-        const pairing = pairingCache.get(s.botId);
-        const serverObj = SERVERS.find((sv) => sv.id === s.server) || SERVERS[0];
-
-        let status = s.status || 'unpaired';
-        let ping = 0;
-
-        if (pairing && pairing.pairing) {
-            status = 'pairing';
-        } else if (active && active.sock) {
-            status = 'online';
-            ping = active.ping || Math.max(12, serverObj.basePing + Math.floor(Math.random() * 9));
-        } else if (status === 'online') {
-            status = 'offline';
-        }
-
-        return {
-            slot: n,
-            botId: s.botId,
-            phone: s.phone || '',
-            server: s.server || 'ng-lagos',
-            serverName: `${serverObj.flag} ${serverObj.code}`,
-            status,
-            ping,
-            paired: Boolean(s.phone) && status !== 'unpaired'
-        };
-    });
-
-    const pairedCount = slotList.filter((s) => s.status === 'online' || s.status === 'pairing' || s.status === 'offline').length;
-    const onlineCount = slotList.filter((s) => s.status === 'online').length;
-    const offlineCount = slotList.filter((s) => s.status === 'offline' || s.status === 'deactivated').length;
+    const scan = scanUserSlots(user);
+    saveDB(db);
 
     res.json({
         success: true,
-        user: { email: user.email, name: user.name, picture: user.picture },
-        slots: slotList,
-        summary: {
-            maxSlots: 3,
-            pairedCount,
-            onlineCount,
-            offlineCount
-        }
+        user: { email: user.email, name: user.name, picture: user.picture, bio: user.bio || '' },
+        slots: scan.slots,
+        summary: scan.summary
     });
 });
 
-// ========== ATTACH BOT MESSAGE HANDLERS ==========
 function attachBotHandlers(sock, botId, slotNum, phone) {
     const PREFIX = '.';
-    const OWNER_NUMBER = phone.replace(/\D/g, '');
+    const OWNER_NUMBER = (phone || '').replace(/\D/g, '');
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (type !== 'notify') return;
@@ -254,7 +298,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                     text,
                     PREFIX,
                     OWNER_NUMBER,
-                    BOT_NAME: `CYPHER v1 (Slot ${slotNum})`,
+                    BOT_NAME: `CYPHER v2 (Slot ${slotNum})`,
                     VERSION: '2.0.0',
                     OWNER_NAME: 'Crypty',
                     DEVELOPER: 'Mole',
@@ -270,7 +314,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
     });
 }
 
-// ========== CONNECT EXISTING SAVED BOT ==========
 async function connectExistingBot(user, slotNum) {
     const slotData = user.slots[slotNum];
     const sessionDir = getSessionDir(user.key, slotNum);
@@ -298,29 +341,26 @@ async function connectExistingBot(user, slotNum) {
         sock.ev.on('creds.update', saveCreds);
         attachBotHandlers(sock, slotData.botId, slotNum, slotData.phone || creds.me.id);
 
-        activeBots.set(slotData.botId, {
-            sock,
-            slot: slotNum,
-            userKey: user.key,
-            ping: 25
-        });
-
+        activeBots.set(slotData.botId, { sock, slot: slotNum, userKey: user.key, ping: 24 });
         slotData.status = 'online';
 
         sock.ev.on('connection.update', (update) => {
             const { connection, lastDisconnect } = update;
             if (connection === 'open') {
                 slotData.status = 'online';
-                saveDB(loadDBWithUser(user.key, user));
+                const db = loadDB();
+                if (db.users[user.key]) {
+                    db.users[user.key].slots[slotNum].status = 'online';
+                    saveDB(db);
+                }
             } else if (connection === 'close') {
                 const code = lastDisconnect?.error?.output?.statusCode;
                 activeBots.delete(slotData.botId);
-                if (code === DisconnectReason.loggedOut) {
-                    slotData.status = 'unpaired';
-                } else {
-                    slotData.status = 'offline';
+                const db = loadDB();
+                if (db.users[user.key]) {
+                    db.users[user.key].slots[slotNum].status = code === DisconnectReason.loggedOut ? 'unpaired' : 'offline';
+                    saveDB(db);
                 }
-                saveDB(loadDBWithUser(user.key, user));
             }
         });
     } catch (e) {
@@ -328,41 +368,29 @@ async function connectExistingBot(user, slotNum) {
     }
 }
 
-function loadDBWithUser(userKey, updatedUser) {
-    const db = loadDB();
-    db.users[userKey] = updatedUser;
-    return db;
-}
-
-// Reconnect saved bots on server boot
 (async () => {
     const db = loadDB();
     for (const key of Object.keys(db.users)) {
         const user = db.users[key];
         for (const n of [1, 2, 3]) {
-            if (user.slots[n]?.phone) {
+            if (user.slots[n]?.phone && user.slots[n]?.status !== 'deactivated') {
                 await connectExistingBot(user, n);
             }
         }
     }
 })();
 
-// ========== PAIR A BOT IN A SLOT ==========
 app.post('/api/pair', async (req, res) => {
     const { token, slot, phone, server } = req.body || {};
     const userKey = token || req.headers['x-user-token'];
 
     if (!userKey) return res.status(401).json({ success: false, error: 'Please login with Google first' });
     const slotNum = Number(slot);
-    if (![1, 2, 3].includes(slotNum)) {
-        return res.status(400).json({ success: false, error: 'Invalid slot (1–3 only)' });
-    }
+    if (![1, 2, 3].includes(slotNum)) return res.status(400).json({ success: false, error: 'Invalid slot (1-3 only)' });
 
     let cleanPhone = (phone || '').replace(/\D/g, '');
     if (cleanPhone.startsWith('0')) cleanPhone = cleanPhone.substring(1);
-    if (cleanPhone.length < 10) {
-        return res.status(400).json({ success: false, error: 'Enter valid phone number without leading 0' });
-    }
+    if (cleanPhone.length < 10) return res.status(400).json({ success: false, error: 'Enter valid phone number without leading 0' });
 
     const db = loadDB();
     const user = db.users[userKey];
@@ -370,21 +398,17 @@ app.post('/api/pair', async (req, res) => {
 
     const slotData = user.slots[slotNum];
     if (activeBots.has(slotData.botId)) {
-        return res.json({ success: false, error: `Slot ${slotNum} already has an active bot. Deactivate or delete it first.` });
+        return res.json({ success: false, error: `Slot ${slotNum} already has an active bot.` });
     }
 
     const sessionDir = getSessionDir(userKey, slotNum);
     const credsPath = path.join(sessionDir, 'creds.json');
 
-    // Check if this slot has an old registered session
     if (fs.existsSync(credsPath)) {
         try {
             const oldCreds = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
             if (oldCreds?.me) {
-                return res.status(400).json({
-                    success: false,
-                    error: `Slot ${slotNum} is already paired. Delete the slot first to re-pair.`
-                });
+                return res.status(400).json({ success: false, error: `Slot ${slotNum} is already paired. Delete it first to re-pair.` });
             }
         } catch (e) {}
     }
@@ -408,7 +432,6 @@ app.post('/api/pair', async (req, res) => {
 
         sock.ev.on('creds.update', saveCreds);
 
-        // Wait for socket init
         await new Promise((resolve) => {
             const timer = setTimeout(resolve, 2500);
             sock.ev.on('connection.update', (u) => {
@@ -420,66 +443,49 @@ app.post('/api/pair', async (req, res) => {
         });
 
         const code = await sock.requestPairingCode(cleanPhone);
-
-        // Mark pairing in progress
         pairingCache.set(slotData.botId, { code, sock, pairing: true });
         slotData.phone = cleanPhone;
         slotData.status = 'pairing';
-        saveDB(loadDBWithUser(userKey, user));
+        saveDB(db);
 
-        // Keep socket alive and watch for successful pairing
         sock.ev.on('connection.update', (update) => {
             const { connection } = update;
             if (connection === 'open') {
-                console.log(`✅ Slot ${slotNum} paired (${cleanPhone})`);
                 pairingCache.delete(slotData.botId);
                 slotData.status = 'online';
-                saveDB(loadDBWithUser(userKey, user));
+                saveDB(db);
 
-                activeBots.set(slotData.botId, {
-                    sock,
-                    slot: slotNum,
-                    userKey,
-                    ping: (SERVERS.find((s) => s.id === slotData.server)?.basePing || 25)
-                });
-
+                const sv = SERVERS.find((s) => s.id === slotData.server) || SERVERS[0];
+                activeBots.set(slotData.botId, { sock, slot: slotNum, userKey, ping: sv.basePing });
                 attachBotHandlers(sock, slotData.botId, slotNum, cleanPhone);
             } else if (connection === 'close') {
                 pairingCache.delete(slotData.botId);
                 if (slotData.status === 'pairing') {
                     slotData.status = 'unpaired';
-                    saveDB(loadDBWithUser(userKey, user));
+                    saveDB(db);
                 }
             }
         });
 
-        // Timeout pairing after 2 minutes
         setTimeout(() => {
             if (pairingCache.has(slotData.botId)) {
                 pairingCache.delete(slotData.botId);
                 if (slotData.status === 'pairing') {
                     slotData.status = 'unpaired';
-                    saveDB(loadDBWithUser(userKey, user));
+                    saveDB(db);
                 }
                 try { sock.end(); } catch (e) {}
             }
         }, 120000);
 
-        return res.json({
-            success: true,
-            slot: slotNum,
-            code,
-            server: slotData.server
-        });
+        return res.json({ success: true, slot: slotNum, code, server: slotData.server });
     } catch (error) {
-        console.error('Pair error:', error.message);
         slotData.status = 'unpaired';
-        saveDB(loadDBWithUser(userKey, user));
+        saveDB(db);
         return res.status(500).json({ success: false, error: error.message });
     }
 });
 
-// ========== DEACTIVATE BOT SLOT ==========
 app.post('/api/bot/:slot/deactivate', (req, res) => {
     const userKey = req.body.token || req.headers['x-user-token'];
     const slotNum = Number(req.params.slot);
@@ -494,14 +500,11 @@ app.post('/api/bot/:slot/deactivate', (req, res) => {
         activeBots.delete(slotData.botId);
     }
     pairingCache.delete(slotData.botId);
-
     slotData.status = slotData.phone ? 'deactivated' : 'unpaired';
     saveDB(db);
-
     res.json({ success: true, message: `Slot ${slotNum} deactivated` });
 });
 
-// ========== REACTIVATE BOT SLOT ==========
 app.post('/api/bot/:slot/reactivate', async (req, res) => {
     const userKey = req.body.token || req.headers['x-user-token'];
     const slotNum = Number(req.params.slot);
@@ -509,17 +512,12 @@ app.post('/api/bot/:slot/reactivate', async (req, res) => {
     const user = db.users[userKey];
     if (!user || !user.slots[slotNum]) return res.status(404).json({ success: false, error: 'Slot not found' });
 
-    const slotData = user.slots[slotNum];
-    if (activeBots.has(slotData.botId)) {
-        return res.json({ success: false, error: 'Bot already active' });
-    }
-
+    if (activeBots.has(user.slots[slotNum].botId)) return res.json({ success: false, error: 'Bot already active' });
     await connectExistingBot(user, slotNum);
     saveDB(db);
     res.json({ success: true, message: `Slot ${slotNum} reactivated` });
 });
 
-// ========== DELETE / UNPAIR BOT SLOT ==========
 app.post('/api/bot/:slot/delete', (req, res) => {
     const userKey = req.body.token || req.headers['x-user-token'];
     const slotNum = Number(req.params.slot);
@@ -541,15 +539,9 @@ app.post('/api/bot/:slot/delete', (req, res) => {
     slotData.phone = '';
     slotData.status = 'unpaired';
     saveDB(db);
-
-    res.json({ success: true, message: `Slot ${slotNum} deleted and unpair done` });
-});
-
-// ========== LIVE PING HEARTBEAT ==========
-app.get('/api/ping', (req, res) => {
-    res.json({ online: true, timestamp: Date.now() });
+    res.json({ success: true, message: `Slot ${slotNum} deleted` });
 });
 
 app.listen(PORT, () => {
-    console.log(`🚀 CYPHER v2 Advanced Multi-Bot Server running on port ${PORT}`);
+    console.log(`CYPHER v2 Cloud Server running on port ${PORT}`);
 });
