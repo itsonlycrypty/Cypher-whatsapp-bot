@@ -34,7 +34,7 @@ module.exports = [
         aliases: ['help', 'cmds', 'commands'],
         category: 'OWNER',
         description: 'Show all commands grouped by category.',
-        async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME, DEVELOPER, VERSION, commands, BOT_CONFIG }) {
+        async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME, DEVELOPER, VERSION, commands, BOT_CONFIG, getImagePayload }) {
             const all = commands || require('./index').commands;
             const groups = {};
             for (const cmd of new Set(all.values())) {
@@ -73,7 +73,11 @@ ${sections}
 
             const img = BOT_CONFIG?.BOT_IMAGE_URL;
             if (img) {
-                return sock.sendMessage(from, { image: { url: img }, caption: text }, { quoted: msg });
+                const helper = getImagePayload || require('../index').getImagePayload;
+                const payload = helper ? helper(img) : null;
+                if (payload) {
+                    return sock.sendMessage(from, { ...payload, caption: text }, { quoted: msg });
+                }
             }
             await sock.sendMessage(from, { text }, { quoted: msg });
         }
@@ -261,13 +265,11 @@ ${sections}
         usage: '<image url> (or reply to image with .setpp)',
         async execute({ sock, msg, from, args }) {
             const url = args[0];
-            let target = null;
             const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
             if (quoted?.imageMessage) {
-                target = sock.user.id;
                 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
                 const buf = await downloadMediaMessage({ message: quoted, key: msg.key }, 'buffer', {});
-                await sock.updateProfilePicture(target, { image: buf });
+                await sock.updateProfilePicture(sock.user.id, { image: buf });
                 return sock.sendMessage(from, { text: 'PROFILE PICTURE UPDATED FROM QUOTED IMAGE.' }, { quoted: msg });
             }
             if (!url) return sock.sendMessage(from, { text: 'Provide image URL or reply to an image with .setpp' }, { quoted: msg });
@@ -372,7 +374,7 @@ ${sections}
         category: 'OWNER',
         description: 'Evaluate JavaScript expression.',
         usage: '<code>',
-        async execute({ sock, msg, from, args, text }) {
+        async execute({ sock, msg, from, text }) {
             const code = text.replace(/^\.(eval|run)\s*/i, '');
             try {
                 const result = await eval(`(async () => { return (${code}); })()`);
@@ -439,7 +441,7 @@ ${sections}
         aliases: ['backupsession'],
         category: 'OWNER',
         description: 'Show session folder size and file count.',
-        async execute({ sock, msg, from, SLOT, BOT_ID }) {
+        async execute({ sock, msg, from, SLOT }) {
             const dir = path.join(__dirname, '..', '..', 'sessions');
             let files = 0;
             const walk = (d) => {
