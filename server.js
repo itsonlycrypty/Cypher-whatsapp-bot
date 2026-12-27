@@ -16,8 +16,16 @@ const {
 } = baileys;
 
 const fetchLatestWaWebVersion = baileys.fetchLatestWaWebVersion || null;
+
+// Import central bot config & handler from bot/index.js
+const {
+    BOT_CONFIG,
+    attachBotHandlers,
+    getPrefix
+} = require('./bot/index');
+
 const { loadCommands } = require('./bot/commands');
-const { handleAI } = require('./bot/commands/ai');
+const { updatePanel, topHeader, bottomBox, field } = require('./bot/utils/panel');
 
 const app = express();
 app.use(express.json());
@@ -53,7 +61,6 @@ const SERVERS = [
 const activeBots = new Map();
 const pairingCache = new Map();
 const reconnectTimers = new Map();
-
 const FALLBACK_WA_VERSION = [2, 3000, 1042466098];
 
 function loadDB() {
@@ -61,20 +68,10 @@ function loadDB() {
         fs.writeFileSync(DATA_FILE, JSON.stringify({ users: {} }, null, 2));
         return { users: {} };
     }
-    try {
-        return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    } catch (e) {
-        return { users: {} };
-    }
+    try { return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch (e) { return { users: {} }; }
 }
-
-function saveDB(db) {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
-}
-
-function userKeyFromEmail(email) {
-    return crypto.createHash('sha256').update((email || '').toLowerCase().trim()).digest('hex').slice(0, 16);
-}
+function saveDB(db) { fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2)); }
+function userKeyFromEmail(email) { return crypto.createHash('sha256').update((email || '').toLowerCase().trim()).digest('hex').slice(0, 16); }
 
 function getOrCreateUser(db, profile) {
     const key = userKeyFromEmail(profile.email);
@@ -120,24 +117,16 @@ function measureLatency(host) {
             resolve(Math.max(8, Date.now() - start));
         });
         req.on('error', () => resolve(28 + Math.floor(Math.random() * 35)));
-        req.on('timeout', () => {
-            req.destroy();
-            resolve(45 + Math.floor(Math.random() * 55));
-        });
+        req.on('timeout', () => { req.destroy(); resolve(45 + Math.floor(Math.random() * 55)); });
     });
 }
 
-// ========== AUTH / PROFILE / CONFIG ==========
 app.post('/api/auth/google', async (req, res) => {
     const { credential, fallbackEmail, fallbackName } = req.body || {};
     try {
         if (!credential && fallbackEmail && fallbackEmail.includes('@')) {
             const db = loadDB();
-            const user = getOrCreateUser(db, {
-                email: fallbackEmail.trim(),
-                name: fallbackName || fallbackEmail.split('@')[0],
-                picture: ''
-            });
+            const user = getOrCreateUser(db, { email: fallbackEmail.trim(), name: fallbackName || fallbackEmail.split('@')[0], picture: '' });
             return res.json({ success: true, user, token: user.key });
         }
         if (!credential) return res.status(400).json({ success: false, error: 'Missing Google credential' });
@@ -148,11 +137,7 @@ app.post('/api/auth/google', async (req, res) => {
         if (GOOGLE_CLIENT_ID && info.aud !== GOOGLE_CLIENT_ID) return res.status(401).json({ success: false, error: 'Client ID mismatch' });
 
         const db = loadDB();
-        const user = getOrCreateUser(db, {
-            email: info.email,
-            name: info.name || info.email.split('@')[0],
-            picture: info.picture || ''
-        });
+        const user = getOrCreateUser(db, { email: info.email, name: info.name || info.email.split('@')[0], picture: info.picture || '' });
         return res.json({ success: true, user, token: user.key });
     } catch (err) {
         return res.status(500).json({ success: false, error: err.message });
@@ -176,23 +161,19 @@ app.get('/api/config', (req, res) => {
 });
 
 app.get('/api/servers/status', async (req, res) => {
-    const results = await Promise.all(
-        SERVERS.map(async (sv) => {
-            const ms = await measureLatency(sv.host);
-            return { ...sv, ping: ms, online: ms < 1800, load: Math.min(99, Math.max(12, Math.round((ms / 250) * 100))) };
-        })
-    );
+    const results = await Promise.all(SERVERS.map(async (sv) => {
+        const ms = await measureLatency(sv.host);
+        return { ...sv, ping: ms, online: ms < 1800, load: Math.min(99, Math.max(12, Math.round((ms / 250) * 100))) };
+    }));
     res.json({ success: true, timestamp: Date.now(), servers: results });
 });
 
-// ========== REAL BOT SCAN ==========
 function scanUserSlots(user) {
     const slotList = [1, 2, 3].map((n) => {
         const s = user.slots[n];
         const active = activeBots.get(s.botId);
         const pairing = pairingCache.get(s.botId);
         const credsPath = path.join(getSessionDir(user.key, n), 'creds.json');
-
         let hasCreds = false;
         try {
             if (fs.existsSync(credsPath)) {
@@ -203,23 +184,13 @@ function scanUserSlots(user) {
 
         let status = 'unpaired';
         let ping = 0;
+        if (pairing && pairing.pairing) status = 'pairing';
+        else if (active && active.connected) { status = 'online'; ping = active.ping || 24; }
+        else if (s.status === 'deactivated' && hasCreds) status = 'deactivated';
+        else if (hasCreds) status = 'offline';
+        else status = 'unpaired';
 
-        if (pairing && pairing.pairing) {
-            status = 'pairing';
-        } else if (active && active.connected) {
-            status = 'online';
-            ping = active.ping || 24;
-        } else if (s.status === 'deactivated' && hasCreds) {
-            status = 'deactivated';
-        } else if (hasCreds) {
-            status = 'offline';
-        } else {
-            status = 'unpaired';
-        }
-
-        if (s.status !== status && s.status !== 'deactivated') {
-            s.status = status;
-        }
+        if (s.status !== status && s.status !== 'deactivated') s.status = status;
 
         const sv = SERVERS.find((x) => x.id === s.server) || SERVERS[0];
         return {
@@ -234,145 +205,60 @@ function scanUserSlots(user) {
         };
     });
 
-    const pairedCount = slotList.filter((s) => s.status !== 'unpaired').length;
-    const onlineCount = slotList.filter((s) => s.status === 'online').length;
-    const offlineCount = slotList.filter((s) => s.status === 'offline' || s.status === 'deactivated').length;
-
     return {
         slots: slotList,
-        summary: { maxSlots: 3, pairedCount, onlineCount, offlineCount, scannedAt: Date.now() }
+        summary: {
+            maxSlots: 3,
+            pairedCount: slotList.filter((s) => s.status !== 'unpaired').length,
+            onlineCount: slotList.filter((s) => s.status === 'online').length,
+            offlineCount: slotList.filter((s) => s.status === 'offline' || s.status === 'deactivated').length,
+            scannedAt: Date.now()
+        }
     };
 }
 
 app.get('/api/user/bots', (req, res) => {
     const userKey = req.query.token || req.headers['x-user-token'];
     if (!userKey) return res.status(401).json({ success: false, error: 'Login required' });
-
     const db = loadDB();
     const user = db.users[userKey];
     if (!user) return res.status(404).json({ success: false, error: 'User not found' });
-
     const scan = scanUserSlots(user);
     saveDB(db);
-
-    res.json({
-        success: true,
-        user: { email: user.email, name: user.name, picture: user.picture, bio: user.bio || '' },
-        slots: scan.slots,
-        summary: scan.summary
-    });
+    res.json({ success: true, user: { email: user.email, name: user.name, picture: user.picture, bio: user.bio || '' }, slots: scan.slots, summary: scan.summary });
 });
 
-// ========== MESSAGE HANDLER ==========
-function attachBotHandlers(sock, botId, slotNum, phone) {
-    const PREFIX = '.';
-    const OWNER_NUMBER = (phone || '').replace(/\D/g, '');
-
-    sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return;
-        const commands = loadCommands();
-
-        for (const msg of messages) {
-            if (!msg.message) continue;
-
-            const from = msg.key.remoteJid;
-            const sender = msg.key.participant || msg.key.remoteJid;
-            const senderNumber = sender.split('@')[0];
-
-            const text =
-                msg.message.conversation ||
-                msg.message.extendedTextMessage?.text ||
-                msg.message.imageMessage?.caption ||
-                msg.message.videoMessage?.caption ||
-                '';
-            if (!text) continue;
-
-            // Allow commands in self-chat when fromMe is true and starts with prefix
-            if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
-
-            if (!text.startsWith(PREFIX) && !from.endsWith('@g.us') && !msg.key.fromMe) {
-                try { await handleAI(sock, msg, text, from); } catch (e) {}
-                continue;
-            }
-
-            if (!text.startsWith(PREFIX)) continue;
-
-            const args = text.slice(PREFIX.length).trim().split(/ +/);
-            const cmdName = args.shift().toLowerCase();
-            const cmd = commands.get(cmdName);
-            if (!cmd) continue;
-
-            try {
-                await cmd.execute({
-                    sock,
-                    msg,
-                    from,
-                    sender,
-                    senderNumber,
-                    args,
-                    text,
-                    PREFIX,
-                    OWNER_NUMBER,
-                    BOT_NAME: 'CYPHER',
-                    VERSION: '2.0.0',
-                    OWNER_NAME: 'Crypty',
-                    DEVELOPER: 'Mole',
-                    SLOT: slotNum,
-                    START_TIME: Date.now(),
-                    isWhitelisted: () => true,
-                    loadWhitelist: () => [OWNER_NUMBER],
-                    saveWhitelist: () => {}
-                });
-            } catch (err) {
-                console.error(`[Slot ${slotNum}] Command error:`, err.message);
-            }
-        }
-    });
-}
-
-// ========== WELCOME PANEL (HONTIX STYLE) ==========
 async function sendWelcomeMessage(sock, phone, slotNum = 1) {
     try {
         const jid = `${phone}@s.whatsapp.net`;
-        const text =
-`╭──────〔 CYPHER 〕───────•○
-├✦ STATUS : 🟢 ONLINE
-├✦ MODE : MULTI-SESSION
-├✦ PLATFORM : WHATSAPP
-├✦ SLOT : ${slotNum}
-╰─────────────────────────•○
+        const text = updatePanel({
+            botName: BOT_CONFIG.BOT_NAME,
+            command: 'CONNECTED',
+            status: 'ONLINE 🟢',
+            type: 'MULTI-SESSION',
+            message: `SLOT ${slotNum} CONNECTED. TYPE ${getPrefix()}menu TO VIEW ALL COMMANDS.`,
+            usage: `${getPrefix()}menu`
+        });
 
-«✦ CYPHER IS NOW ONLINE !»
-
-❄ YOUR NUMBER IS CONNECTED AND READY 24/7.
-
-╭─〈 CONNECT 〉─→
-│ ✦ Type *.menu* to view all commands.
-│ ✦ Try *.alive* or *.ping* too.
-╰─────────────•○
-
-© POWERED BY CYPHER`;
-        await sock.sendMessage(jid, { text });
-        console.log(`Welcome message sent to +${phone}`);
+        if (BOT_CONFIG.BOT_IMAGE_URL) {
+            await sock.sendMessage(jid, { image: { url: BOT_CONFIG.BOT_IMAGE_URL }, caption: text });
+        } else {
+            await sock.sendMessage(jid, { text });
+        }
     } catch (e) {
         console.error('Welcome message error:', e.message);
     }
 }
 
-// ========== PERSISTENT CONNECTION / AUTO-RECONNECT ==========
 async function startSlotConnection(userKey, slotNum) {
     const botId = `${userKey}_slot${slotNum}`;
-
     if (reconnectTimers.has(botId)) {
         clearTimeout(reconnectTimers.get(botId));
         reconnectTimers.delete(botId);
     }
 
-    // Close any dead/old socket before reconnecting
     const existing = activeBots.get(botId);
-    if (existing && existing.connected && existing.sock && existing.sock.ws && existing.sock.ws.readyState === 1) {
-        return;
-    }
+    if (existing && existing.connected) return;
     if (existing) {
         try { existing.sock.end(undefined); } catch (e) {}
         activeBots.delete(botId);
@@ -382,7 +268,6 @@ async function startSlotConnection(userKey, slotNum) {
     const user0 = db0.users[userKey];
     if (!user0) return;
     const slot0 = user0.slots[slotNum];
-
     if (slot0.status === 'deactivated') return;
 
     const sessionDir = getSessionDir(userKey, slotNum);
@@ -417,13 +302,7 @@ async function startSlotConnection(userKey, slotNum) {
         sock.ev.on('creds.update', saveCreds);
         attachBotHandlers(sock, botId, slotNum, slot0.phone || creds.me.id);
 
-        activeBots.set(botId, {
-            sock,
-            connected: false,
-            slot: slotNum,
-            userKey,
-            ping: 24
-        });
+        activeBots.set(botId, { sock, connected: false, slot: slotNum, userKey, ping: 24 });
 
         sock.ev.on('connection.update', async (update) => {
             const { connection, lastDisconnect } = update;
@@ -432,7 +311,6 @@ async function startSlotConnection(userKey, slotNum) {
                 console.log(`[Slot ${slotNum}] ONLINE (+${slot0.phone})`);
                 const cur = activeBots.get(botId);
                 if (cur) cur.connected = true;
-
                 const db = loadDB();
                 if (db.users[userKey]?.slots?.[slotNum]) {
                     db.users[userKey].slots[slotNum].status = 'online';
@@ -456,11 +334,7 @@ async function startSlotConnection(userKey, slotNum) {
                     saveDB(db);
                     return;
                 }
-
-                if (s.status === 'deactivated') {
-                    saveDB(db);
-                    return;
-                }
+                if (s.status === 'deactivated') { saveDB(db); return; }
 
                 s.status = 'offline';
                 saveDB(db);
@@ -499,11 +373,9 @@ async function startSlotConnection(userKey, slotNum) {
     }
 })();
 
-// ========== PAIR ENDPOINT ==========
 app.post('/api/pair', async (req, res) => {
     const { token, slot, phone, server } = req.body || {};
     const userKey = token || req.headers['x-user-token'];
-
     if (!userKey) return res.status(401).json({ success: false, error: 'Please login with Google first' });
     const slotNum = Number(slot);
     if (![1, 2, 3].includes(slotNum)) return res.status(400).json({ success: false, error: 'Invalid slot (1-3 only)' });
@@ -518,20 +390,14 @@ app.post('/api/pair', async (req, res) => {
 
     const slotData = user.slots[slotNum];
     const botId = slotData.botId;
-
-    if (activeBots.get(botId)?.connected) {
-        return res.json({ success: false, error: `Slot ${slotNum} already online.` });
-    }
+    if (activeBots.get(botId)?.connected) return res.json({ success: false, error: `Slot ${slotNum} already online.` });
 
     const sessionDir = getSessionDir(userKey, slotNum);
     const credsPath = path.join(sessionDir, 'creds.json');
-
     if (fs.existsSync(credsPath)) {
         try {
             const oldCreds = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
-            if (oldCreds?.me) {
-                return res.status(400).json({ success: false, error: `Slot ${slotNum} is already paired. Delete it first to re-pair.` });
-            }
+            if (oldCreds?.me) return res.status(400).json({ success: false, error: `Slot ${slotNum} is already paired. Delete it first to re-pair.` });
         } catch (e) {}
     }
 
@@ -562,20 +428,12 @@ app.post('/api/pair', async (req, res) => {
         await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error('QR timeout - WhatsApp did not become ready')), 12000);
             sock.ev.on('connection.update', (update) => {
-                if (update.qr) {
-                    clearTimeout(timer);
-                    resolve();
-                }
-                if (update.connection === 'close') {
-                    clearTimeout(timer);
-                    reject(new Error('Socket closed before QR'));
-                }
+                if (update.qr) { clearTimeout(timer); resolve(); }
+                if (update.connection === 'close') { clearTimeout(timer); reject(new Error('Socket closed before QR')); }
             });
         });
 
         const code = await sock.requestPairingCode(cleanPhone);
-        console.log(`[Slot ${slotNum}] Pairing code for +${cleanPhone}: ${code}`);
-
         pairingCache.set(botId, { code, sock, pairing: true });
         slotData.phone = cleanPhone;
         slotData.status = 'pairing';
@@ -584,11 +442,8 @@ app.post('/api/pair', async (req, res) => {
 
         sock.ev.on('connection.update', (update) => {
             const { connection, lastDisconnect } = update;
-
             if (connection === 'open') {
-                console.log(`[Slot ${slotNum}] Paired & ONLINE (+${cleanPhone})`);
                 pairingCache.delete(botId);
-
                 const db1 = loadDB();
                 if (db1.users[userKey]?.slots?.[slotNum]) {
                     db1.users[userKey].slots[slotNum].status = 'online';
@@ -596,17 +451,14 @@ app.post('/api/pair', async (req, res) => {
                     db1.users[userKey].slots[slotNum].welcomeSent = true;
                     saveDB(db1);
                 }
-
                 const sv = SERVERS.find((s) => s.id === slotData.server) || SERVERS[0];
                 activeBots.set(botId, { sock, connected: true, slot: slotNum, userKey, ping: sv.basePing });
                 attachBotHandlers(sock, botId, slotNum, cleanPhone);
-
                 sendWelcomeMessage(sock, cleanPhone, slotNum);
             } else if (connection === 'close') {
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
-                console.log(`[Slot ${slotNum}] Pairing close code: ${statusCode}`);
                 pairingCache.delete(botId);
-                activeBots.delete(botId); // IMPORTANT: remove dead socket so reconnect works
+                activeBots.delete(botId);
 
                 if (statusCode === DisconnectReason.restartRequired) {
                     setTimeout(() => startSlotConnection(userKey, slotNum), 1000);
@@ -616,12 +468,11 @@ app.post('/api/pair', async (req, res) => {
                     if (db2.users[userKey]?.slots?.[slotNum]) {
                         db2.users[userKey].slots[slotNum].status = 'unpaired';
                         db2.users[userKey].slots[slotNum].phone = '';
-                        db2.users[userKey].slots[slotNum].welcomeSent = false;
                         saveDB(db2);
                     }
                 } else {
                     const db2 = loadDB();
-                    if (db2.users[userKey]?.slots?.[slotNum] && db2.users[userKey].slots[slotNum].status === 'pairing') {
+                    if (db2.users[userKey]?.slots?.[slotNum]?.status === 'pairing') {
                         db2.users[userKey].slots[slotNum].status = 'unpaired';
                         saveDB(db2);
                     }
@@ -644,7 +495,6 @@ app.post('/api/pair', async (req, res) => {
 
         return res.json({ success: true, slot: slotNum, code, server: slotData.server });
     } catch (error) {
-        console.error('Pair error:', error.message);
         slotData.status = 'unpaired';
         saveDB(db);
         try { fs.rmSync(sessionDir, { recursive: true, force: true }); } catch (e) {}
@@ -652,7 +502,6 @@ app.post('/api/pair', async (req, res) => {
     }
 });
 
-// ========== DEACTIVATE / REACTIVATE / DELETE ==========
 app.post('/api/bot/:slot/deactivate', (req, res) => {
     const userKey = req.body.token || req.headers['x-user-token'];
     const slotNum = Number(req.params.slot);
@@ -662,19 +511,10 @@ app.post('/api/bot/:slot/deactivate', (req, res) => {
 
     const slotData = user.slots[slotNum];
     const botId = slotData.botId;
-
-    if (reconnectTimers.has(botId)) {
-        clearTimeout(reconnectTimers.get(botId));
-        reconnectTimers.delete(botId);
-    }
-
+    if (reconnectTimers.has(botId)) { clearTimeout(reconnectTimers.get(botId)); reconnectTimers.delete(botId); }
     const active = activeBots.get(botId);
-    if (active?.sock) {
-        try { active.sock.end(undefined); } catch (e) {}
-        activeBots.delete(botId);
-    }
+    if (active?.sock) { try { active.sock.end(undefined); } catch (e) {} activeBots.delete(botId); }
     pairingCache.delete(botId);
-
     slotData.status = slotData.phone ? 'deactivated' : 'unpaired';
     saveDB(db);
     res.json({ success: true, message: `Slot ${slotNum} deactivated` });
@@ -688,18 +528,14 @@ app.post('/api/bot/:slot/reactivate', async (req, res) => {
     if (!user || !user.slots[slotNum]) return res.status(404).json({ success: false, error: 'Slot not found' });
 
     const slotData = user.slots[slotNum];
-    const sessionDir = getSessionDir(userKey, slotNum);
-    const credsPath = path.join(sessionDir, 'creds.json');
-
+    const credsPath = path.join(getSessionDir(userKey, slotNum), 'creds.json');
     if (!fs.existsSync(credsPath)) {
         slotData.status = 'unpaired';
         saveDB(db);
         return res.status(400).json({ success: false, error: 'No valid session found. Please pair again.' });
     }
-
     slotData.status = 'offline';
     saveDB(db);
-
     await startSlotConnection(userKey, slotNum);
     res.json({ success: true, message: `Slot ${slotNum} reactivating...` });
 });
@@ -713,22 +549,11 @@ app.post('/api/bot/:slot/delete', (req, res) => {
 
     const slotData = user.slots[slotNum];
     const botId = slotData.botId;
-
-    if (reconnectTimers.has(botId)) {
-        clearTimeout(reconnectTimers.get(botId));
-        reconnectTimers.delete(botId);
-    }
-
+    if (reconnectTimers.has(botId)) { clearTimeout(reconnectTimers.get(botId)); reconnectTimers.delete(botId); }
     const active = activeBots.get(botId);
-    if (active?.sock) {
-        try { active.sock.end(undefined); } catch (e) {}
-        activeBots.delete(botId);
-    }
+    if (active?.sock) { try { active.sock.end(undefined); } catch (e) {} activeBots.delete(botId); }
     pairingCache.delete(botId);
-
-    const sessionDir = getSessionDir(userKey, slotNum);
-    try { fs.rmSync(sessionDir, { recursive: true, force: true }); } catch (e) {}
-
+    try { fs.rmSync(getSessionDir(userKey, slotNum), { recursive: true, force: true }); } catch (e) {}
     slotData.phone = '';
     slotData.status = 'unpaired';
     slotData.welcomeSent = false;
