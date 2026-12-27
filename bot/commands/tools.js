@@ -6,6 +6,12 @@ const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
+function extractEmojis(str) {
+    if (!str) return [];
+    const matches = String(str).match(/(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)/gu);
+    return matches ? [...new Set(matches)] : [];
+}
+
 function fetchJson(url) {
     return new Promise((resolve, reject) => {
         const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'CYPHER-Bot/2.0' } }, (res) => {
@@ -36,23 +42,66 @@ module.exports = [
         aliases: ['areact'],
         category: 'TOOLS',
         ownerOnly: true,
-        description: 'Toggle auto-reaction or customize count/emojis.',
-        usage: 'on/off | [count] [emojis]',
+        description: 'Toggle auto-reaction or customise count/emojis (up to 1000).',
+        usage: 'on/off [count] [emojis] | count <n> | emoji <emojis> | reset',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
             const s = getSettings();
+            const raw = args.join(' ').trim();
             const first = (args[0] || '').toLowerCase();
+
+            if (!raw) {
+                return sock.sendMessage(from, {
+                    text:
+`AUTOREACT STATUS : ${s.autoreact ? 'ON' : 'OFF'}
+COUNT : ${s.autoReactCount || 1} (max 1000)
+EMOJIS : ${(s.autoReactEmojis || ['⚡']).join(' ')}
+
+Examples:
+.autoreact on 500 🔥😍🚀
+.autoreact count 500
+.autoreact emoji 🔥😍
+.autoreact off
+.autoreact reset`
+                }, { quoted: msg });
+            }
+
+            if (first === 'reset') {
+                s.autoreact = false;
+                s.autoReactCount = 1;
+                s.autoReactEmojis = ['⚡'];
+                saveSettings(s);
+                return sock.sendMessage(from, { text: 'AUTOREACT RESET : OFF | COUNT 1 | EMOJI ⚡' }, { quoted: msg });
+            }
+
+            if (first === 'count') {
+                const n = Math.min(1000, Math.max(1, Number(args[1]) || 1));
+                s.autoReactCount = n;
+                saveSettings(s);
+                return sock.sendMessage(from, { text: `AUTOREACT COUNT : ${n}` }, { quoted: msg });
+            }
+
+            if (first === 'emoji' || first === 'emojis') {
+                const em = extractEmojis(args.slice(1).join(' '));
+                if (!em.length) return sock.sendMessage(from, { text: 'Provide at least one emoji, e.g. .autoreact emoji 🔥😍' }, { quoted: msg });
+                s.autoReactEmojis = em.slice(0, 20);
+                saveSettings(s);
+                return sock.sendMessage(from, { text: `AUTOREACT EMOJIS : ${s.autoReactEmojis.join(' ')}` }, { quoted: msg });
+            }
+
             if (first === 'on') s.autoreact = true;
             else if (first === 'off') s.autoreact = false;
             else s.autoreact = !s.autoreact;
 
-            const countArg = args.find((a) => !isNaN(Number(a)));
-            if (countArg) s.autoReactCount = Math.min(5, Math.max(1, Number(countArg)));
+            const countArg = args.find((a) => /^\d+$/.test(a));
+            if (countArg) s.autoReactCount = Math.min(1000, Math.max(1, Number(countArg)));
 
-            const emojis = args.join(' ').match(/[\p{Extended_Pictographic}]/gu);
-            if (emojis && emojis.length) s.autoReactEmojis = emojis.slice(0, 5);
+            const emojis = extractEmojis(raw);
+            if (emojis.length) s.autoReactEmojis = emojis.slice(0, 20);
 
             saveSettings(s);
-            await sock.sendMessage(from, { text: `AUTOREACT : ${s.autoreact ? 'ON' : 'OFF'} | COUNT : ${s.autoReactCount || 1} | EMOJIS : ${(s.autoReactEmojis || ['⚡']).join(' ')}` }, { quoted: msg });
+            await sock.sendMessage(from, {
+                text: `AUTOREACT : ${s.autoreact ? 'ON' : 'OFF'}\nCOUNT : ${s.autoReactCount || 1}\nEMOJIS : ${(s.autoReactEmojis || ['⚡']).join(' ')}`
+            }, { quoted: msg });
         }
     },
     {
@@ -60,22 +109,64 @@ module.exports = [
         aliases: ['chreact'],
         category: 'TOOLS',
         ownerOnly: true,
-        description: 'Auto-react on channels you are admin on. Customize count and emojis.',
-        usage: 'on/off | [count] [emojis] (e.g. .channelautoreact on 2 💚🔥)',
+        description: 'Auto-react on channels you are admin on (up to 1000 reactions).',
+        usage: 'on/off [count] [emojis] | count <n> | emoji <emojis> | reset',
         async execute({ sock, msg, from, args, getSettings, saveSettings, isOwner }) {
             if (!isOwner) return sock.sendMessage(from, { text: 'Only the paired bot owner can configure channel auto-react.' }, { quoted: msg });
 
             const s = getSettings();
+            const raw = args.join(' ').trim();
             const first = (args[0] || '').toLowerCase();
+
+            if (!raw) {
+                return sock.sendMessage(from, {
+                    text:
+`CHANNEL AUTOREACT STATUS : ${s.channelautoreact ? 'ON' : 'OFF'}
+COUNT : ${s.channelReactCount || 1} (max 1000)
+EMOJIS : ${(s.channelReactEmojis || ['💚']).join(' ')}
+
+Examples:
+.channelautoreact on 500 🔥😍🚀
+.channelautoreact count 500
+.channelautoreact emoji 🔥😍💯
+.channelautoreact off
+.channelautoreact reset`
+                }, { quoted: msg });
+            }
+
+            if (first === 'reset') {
+                s.channelautoreact = false;
+                s.channelReactCount = 1;
+                s.channelReactEmojis = ['💚'];
+                saveSettings(s);
+                return sock.sendMessage(from, { text: 'CHANNEL AUTOREACT RESET : OFF | COUNT 1 | EMOJI 💚' }, { quoted: msg });
+            }
+
+            if (first === 'count') {
+                const n = Math.min(1000, Math.max(1, Number(args[1]) || 1));
+                s.channelReactCount = n;
+                saveSettings(s);
+                return sock.sendMessage(from, { text: `CHANNEL AUTOREACT COUNT : ${n}` }, { quoted: msg });
+            }
+
+            if (first === 'emoji' || first === 'emojis') {
+                const em = extractEmojis(args.slice(1).join(' '));
+                if (!em.length) return sock.sendMessage(from, { text: 'Provide at least one emoji, e.g. .channelautoreact emoji 🔥😍' }, { quoted: msg });
+                s.channelReactEmojis = em.slice(0, 20);
+                saveSettings(s);
+                return sock.sendMessage(from, { text: `CHANNEL AUTOREACT EMOJIS : ${s.channelReactEmojis.join(' ')}` }, { quoted: msg });
+            }
+
             if (first === 'on') s.channelautoreact = true;
             else if (first === 'off') s.channelautoreact = false;
-            else if (!first) s.channelautoreact = !s.channelautoreact;
+            else if (/^\d+$/.test(first)) s.channelautoreact = true;
+            else s.channelautoreact = !s.channelautoreact;
 
-            const countArg = args.find((a) => !isNaN(Number(a)));
-            if (countArg) s.channelReactCount = Math.min(5, Math.max(1, Number(countArg)));
+            const countArg = args.find((a) => /^\d+$/.test(a));
+            if (countArg) s.channelReactCount = Math.min(1000, Math.max(1, Number(countArg)));
 
-            const emojis = args.join(' ').match(/[\p{Extended_Pictographic}]/gu);
-            if (emojis && emojis.length) s.channelReactEmojis = emojis.slice(0, 5);
+            const emojis = extractEmojis(raw);
+            if (emojis.length) s.channelReactEmojis = emojis.slice(0, 20);
 
             saveSettings(s);
             await sock.sendMessage(from, {
@@ -88,23 +179,64 @@ module.exports = [
         aliases: ['streact'],
         category: 'TOOLS',
         ownerOnly: true,
-        description: 'Toggle auto reaction on status updates.',
-        usage: 'on/off | [count] [emojis]',
+        description: 'Toggle auto reaction on status updates (up to 1000 reactions).',
+        usage: 'on/off [count] [emojis] | count <n> | emoji <emojis> | reset',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
             const s = getSettings();
+            const raw = args.join(' ').trim();
             const first = (args[0] || '').toLowerCase();
+
+            if (!raw) {
+                return sock.sendMessage(from, {
+                    text:
+`STATUS AUTOREACT STATUS : ${s.statusautoreact ? 'ON' : 'OFF'}
+COUNT : ${s.statusReactCount || 1} (max 1000)
+EMOJIS : ${(s.statusReactEmojis || ['🔥']).join(' ')}
+
+Examples:
+.statusautoreact on 500 🔥❤️
+.statusautoreact emoji 🔥❤️
+.statusautoreact count 500`
+                }, { quoted: msg });
+            }
+
+            if (first === 'reset') {
+                s.statusautoreact = false;
+                s.statusReactCount = 1;
+                s.statusReactEmojis = ['🔥'];
+                saveSettings(s);
+                return sock.sendMessage(from, { text: 'STATUS AUTOREACT RESET : OFF | COUNT 1 | EMOJI 🔥' }, { quoted: msg });
+            }
+
+            if (first === 'count') {
+                const n = Math.min(1000, Math.max(1, Number(args[1]) || 1));
+                s.statusReactCount = n;
+                saveSettings(s);
+                return sock.sendMessage(from, { text: `STATUS AUTOREACT COUNT : ${n}` }, { quoted: msg });
+            }
+
+            if (first === 'emoji' || first === 'emojis') {
+                const em = extractEmojis(args.slice(1).join(' '));
+                if (!em.length) return sock.sendMessage(from, { text: 'Provide at least one emoji, e.g. .statusautoreact emoji 🔥❤️' }, { quoted: msg });
+                s.statusReactEmojis = em.slice(0, 20);
+                saveSettings(s);
+                return sock.sendMessage(from, { text: `STATUS AUTOREACT EMOJIS : ${s.statusReactEmojis.join(' ')}` }, { quoted: msg });
+            }
+
             if (first === 'on') s.statusautoreact = true;
             else if (first === 'off') s.statusautoreact = false;
             else s.statusautoreact = !s.statusautoreact;
 
-            const countArg = args.find((a) => !isNaN(Number(a)));
-            if (countArg) s.statusReactCount = Math.min(5, Math.max(1, Number(countArg)));
+            const countArg = args.find((a) => /^\d+$/.test(a));
+            if (countArg) s.statusReactCount = Math.min(1000, Math.max(1, Number(countArg)));
 
-            const emojis = args.join(' ').match(/[\p{Extended_Pictographic}]/gu);
-            if (emojis && emojis.length) s.statusReactEmojis = emojis.slice(0, 5);
+            const emojis = extractEmojis(raw);
+            if (emojis.length) s.statusReactEmojis = emojis.slice(0, 20);
 
             saveSettings(s);
-            await sock.sendMessage(from, { text: `STATUS AUTOREACT : ${s.statusautoreact ? 'ON' : 'OFF'} | EMOJIS : ${(s.statusReactEmojis || ['🔥']).join(' ')}` }, { quoted: msg });
+            await sock.sendMessage(from, {
+                text: `STATUS AUTOREACT : ${s.statusautoreact ? 'ON' : 'OFF'}\nCOUNT : ${s.statusReactCount || 1}\nEMOJIS : ${(s.statusReactEmojis || ['🔥']).join(' ')}`
+            }, { quoted: msg });
         }
     },
     {
@@ -160,7 +292,6 @@ module.exports = [
             await sock.sendMessage(from, { text: `AUTORECORDING : ${s.autorecording ? 'ON' : 'OFF'}` }, { quoted: msg });
         }
     },
-    // ================= SPAM (OWNER ONLY - USE AT YOUR OWN RISK) =================
     {
         name: 'spam',
         aliases: ['spamtext'],
@@ -169,13 +300,13 @@ module.exports = [
         description: 'Spam text repeatedly. Use at your own risk.',
         usage: '<count> <text>',
         async execute({ sock, msg, from, args }) {
-            const count = Math.min(15, Math.max(1, Number(args[0]) || 0));
+            const count = Math.min(50, Math.max(1, Number(args[0]) || 0));
             const text = args.slice(1).join(' ').trim();
-            if (!count || !text) return sock.sendMessage(from, { text: '⚠️ Usage: .spam 5 Hello (max 15)' }, { quoted: msg });
+            if (!count || !text) return sock.sendMessage(from, { text: '⚠️ Usage: .spam 5 Hello (max 50)' }, { quoted: msg });
             await sock.sendMessage(from, { text: `⚠️ Spamming ${count} messages... Use at your own risk.` }, { quoted: msg });
             for (let i = 0; i < count; i++) {
                 try { await sock.sendMessage(from, { text }); } catch (e) {}
-                await sleep(350);
+                await sleep(300);
             }
         }
     },
@@ -185,9 +316,9 @@ module.exports = [
         category: 'TOOLS',
         ownerOnly: true,
         description: 'Spam contact cards. Use at your own risk.',
-        usage: '<count> <name> <number> | or <count> <number>',
+        usage: '<count> <name> <number>',
         async execute({ sock, msg, from, args }) {
-            const count = Math.min(10, Math.max(1, Number(args[0]) || 0));
+            const count = Math.min(30, Math.max(1, Number(args[0]) || 0));
             if (!count) return sock.sendMessage(from, { text: '⚠️ Usage: .spamcontacts 5 John 2348012345678' }, { quoted: msg });
 
             let name = 'CYPHER Contact';
@@ -206,11 +337,10 @@ module.exports = [
                 try {
                     await sock.sendMessage(from, { contacts: { displayName: name, contacts: [{ vcard }] } });
                 } catch (e) {}
-                await sleep(350);
+                await sleep(300);
             }
         }
     },
-    // ================= TOOLS =================
     {
         name: 'vv',
         aliases: ['viewonce'],
