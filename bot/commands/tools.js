@@ -467,7 +467,76 @@ Examples:
     { name: 'wiki', aliases: ['wikipedia'], category: 'TOOLS', description: 'Real Wikipedia summary.', usage: '<query>', async execute({ sock, msg, from, args }) { const q = args.join(' '); if (!q) return sock.sendMessage(from, { text: 'Usage: .wiki Nigeria' }, { quoted: msg }); const d = await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q)}`); await sock.sendMessage(from, { text: `${d.title}\n\n${d.extract || 'No summary.'}` }, { quoted: msg }); } },
     { name: 'define', aliases: ['dict'], category: 'TOOLS', description: 'Real dictionary lookup.', usage: '<word>', async execute({ sock, msg, from, args }) { const w = args[0]; if (!w) return sock.sendMessage(from, { text: 'Usage: .define word' }, { quoted: msg }); const d = await fetchJson(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`); const def = d[0]?.meanings?.[0]?.definitions?.[0]?.definition; await sock.sendMessage(from, { text: `${w} : ${def || 'No definition found.'}` }, { quoted: msg }); } },
     { name: 'lyrics', aliases: ['lyric'], category: 'TOOLS', description: 'Real lyrics lookup.', usage: '<artist> - <title>', async execute({ sock, msg, from, args }) { const parts = args.join(' ').split('-').map((x) => x.trim()); const d = await fetchJson(`https://api.lyrics.ovh/v1/${encodeURIComponent(parts[0] || '')}/${encodeURIComponent(parts[1] || '')}`); await sock.sendMessage(from, { text: (d.lyrics || 'No lyrics found.').slice(0, 1500) }, { quoted: msg }); } },
-    { name: 'movie', aliases: ['film'], category: 'TOOLS', description: 'Real movie search via iTunes API.', usage: '<title>', async execute({ sock, msg, from, args }) { const q = args.join(' '); const d = await fetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=movie&limit=1`); const m = d.results?.[0]; await sock.sendMessage(from, { text: m ? `${m.trackName} (${m.releaseDate?.slice(0, 4)})\n${m.longDescription || ''}` : 'No movie found.' }, { quoted: msg }); } },
+    {
+        name: 'movie',
+        aliases: ['film', 'series'],
+        category: 'TOOLS',
+        description: 'Search movie/series info including upcoming titles.',
+        usage: '<title>',
+        async execute({ sock, msg, from, args }) {
+            const query = args.join(' ').trim();
+            if (!query) {
+                return sock.sendMessage(from, { text: '🎬 Usage: .movie Avengers Doomsday' }, { quoted: msg });
+            }
+
+            // 1. Try iTunes API
+            try {
+                const d = await fetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=movie&limit=1`);
+                const m = d?.results?.[0];
+                if (m && m.trackName) {
+                    const year = m.releaseDate ? m.releaseDate.slice(0, 4) : 'Unknown';
+                    const genre = m.primaryGenreName || 'Movie';
+                    const price = m.trackPrice ? `${m.trackPrice} ${m.currency || ''}` : 'N/A';
+                    const url = m.trackViewUrl || '';
+                    return sock.sendMessage(from, {
+                        text:
+`🎬 *MOVIE FOUND*
+Title : ${m.trackName}
+Year : ${year}
+Genre : ${genre}
+Price : ${price}
+${url ? `Link : ${url}` : ''}
+
+${(m.longDescription || m.shortDescription || 'No description.').slice(0, 700)}`
+                    }, { quoted: msg });
+                }
+            } catch (e) {}
+
+            // 2. Try Wikipedia Search + Summary
+            try {
+                const search = await fetchJson(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query + ' film')}&format=json&utf8=1&srlimit=1`);
+                const hit = search?.query?.search?.[0];
+                if (hit && hit.title) {
+                    const summary = await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title)}`);
+                    if (summary && summary.extract) {
+                        return sock.sendMessage(from, {
+                            text:
+`🎬 *MOVIE INFO*
+Title : ${summary.title}
+${summary.description ? `Type : ${summary.description}\n` : ''}
+${summary.extract.slice(0, 900)}
+${summary.content_urls?.desktop?.page ? `\nRead more: ${summary.content_urls.desktop.page}` : ''}`
+                        }, { quoted: msg });
+                    }
+                }
+            } catch (e) {}
+
+            // 3. Fallback to Groq AI (handles upcoming/unreleased movies like Avengers: Doomsday)
+            try {
+                const { askGroq } = require('./ai');
+                const aiInfo = await askGroq(
+                    `Provide concise details about the movie or series "${query}". Include: title, release date/year, status (upcoming or released), genre, director/creator, main cast, and a 2-3 line plot summary.`,
+                    'You are a movie database assistant. Give accurate, concise movie info.',
+                    350
+                );
+                return sock.sendMessage(from, {
+                    text: `🎬 *MOVIE INFO*\n\n${aiInfo.slice(0, 1500)}`
+                }, { quoted: msg });
+            } catch (e) {
+                return sock.sendMessage(from, { text: `❌ Movie lookup failed: ${e.message}` }, { quoted: msg });
+            }
+        }
+    },
     { name: 'ocr', aliases: ['readtext'], category: 'TOOLS', description: 'Reply to image with OCR.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Reply to an image with caption .ocr' }, { quoted: msg }); } },
     { name: 'pdf2img', aliases: [], category: 'TOOLS', description: 'PDF conversion helper.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send PDF with .pdf2img' }, { quoted: msg }); } },
     { name: 'img2pdf', aliases: [], category: 'TOOLS', description: 'Image to PDF helper.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Send image with .img2pdf' }, { quoted: msg }); } }
