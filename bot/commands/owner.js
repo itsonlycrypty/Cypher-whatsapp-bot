@@ -33,7 +33,7 @@ module.exports = [
         name: 'menu',
         aliases: ['help', 'cmds', 'commands'],
         category: 'OWNER',
-        description: 'Show all commands grouped by category.',
+        description: 'Show all commands grouped by category with bot image.',
         async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME, DEVELOPER, VERSION, commands, BOT_CONFIG, getImagePayload }) {
             const all = commands || require('./index').commands;
             const unique = [...new Set(all.values())];
@@ -48,8 +48,7 @@ module.exports = [
             const sections = Object.keys(groups)
                 .sort()
                 .map((cat) => {
-                    const list = groups[cat];
-                    const lines = list.map((c) => `│ ❄ ${c}`).join('\n');
+                    const lines = groups[cat].map((c) => `│ ❄ ${c}`).join('\n');
                     return `╭─〈 ${cat} 〉──\n${lines}\n╰──────────•○`;
                 })
                 .join('\n\n');
@@ -78,22 +77,17 @@ ${sections}
 
 © POWERED BY ${BOT_NAME}`;
 
-            // Send bot image separately with short caption (WhatsApp image captions max ~1024 chars)
+            // Send image and menu caption together in ONE message
             const img = BOT_CONFIG?.BOT_IMAGE_URL;
             if (img) {
                 const helper = getImagePayload || require('../index').getImagePayload;
                 const payload = helper ? helper(img) : null;
                 if (payload) {
                     try {
-                        await sock.sendMessage(from, {
-                            ...payload,
-                            caption: `${BOT_NAME} COMMAND MENU`
-                        }, { quoted: msg });
+                        return await sock.sendMessage(from, { ...payload, caption: text }, { quoted: msg });
                     } catch (e) {}
                 }
             }
-
-            // Send full vertical command list
             await sock.sendMessage(from, { text }, { quoted: msg });
         }
     },
@@ -201,6 +195,7 @@ ${sections}
         name: 'setprefix',
         aliases: [],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Persist a new command prefix.',
         usage: '<symbol>',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -225,6 +220,7 @@ ${sections}
         name: 'setbotname',
         aliases: [],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Persist new bot name.',
         usage: '<name>',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -249,6 +245,7 @@ ${sections}
         name: 'setownername',
         aliases: [],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Persist new owner name.',
         usage: '<name>',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -264,6 +261,7 @@ ${sections}
         name: 'setbio',
         aliases: ['bio'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Update WhatsApp profile bio (About).',
         usage: '<text>',
         async execute({ sock, msg, from, args }) {
@@ -276,6 +274,7 @@ ${sections}
         name: 'setpp',
         aliases: ['setprofilepic'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Set WhatsApp profile picture from URL or quoted image.',
         usage: '<image url> (or reply to image with .setpp)',
         async execute({ sock, msg, from, args }) {
@@ -296,6 +295,7 @@ ${sections}
         name: 'block',
         aliases: [],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Block a WhatsApp contact.',
         usage: '<number>',
         async execute({ sock, msg, from, args }) {
@@ -309,6 +309,7 @@ ${sections}
         name: 'unblock',
         aliases: [],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Unblock a WhatsApp contact.',
         usage: '<number>',
         async execute({ sock, msg, from, args }) {
@@ -333,6 +334,8 @@ ${sections}
         name: 'broadcast',
         aliases: ['bc'],
         category: 'OWNER',
+        ownerOnly: true,
+        destructive: true,
         description: 'Broadcast to recent groups/chats.',
         usage: '<message>',
         async execute({ sock, msg, from, args }) {
@@ -364,9 +367,29 @@ ${sections}
         }
     },
     {
+        name: 'update',
+        aliases: ['pull', 'gitpull', 'updatebot'],
+        category: 'OWNER',
+        ownerOnly: true,
+        description: 'Pull latest bot code from GitHub and restart.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: '🔄 Updating bot from GitHub...' }, { quoted: msg });
+            exec('git pull', { cwd: path.join(__dirname, '..', '..') }, async (err, stdout, stderr) => {
+                const out = (stdout || stderr || err?.message || 'Done').slice(0, 800);
+                for (const key of Object.keys(require.cache)) {
+                    if (key.includes(`${path.sep}bot${path.sep}`)) delete require.cache[key];
+                }
+                try { require('./index').loadCommands(); } catch (e) {}
+                await sock.sendMessage(from, { text: `✅ UPDATE RESULT:\n${out}\n\nRestarting bot...` }, { quoted: msg });
+                setTimeout(() => process.exit(1), 1500);
+            });
+        }
+    },
+    {
         name: 'restart',
         aliases: ['reboot'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Restart the Node process.',
         async execute({ sock, msg, from }) {
             await sock.sendMessage(from, { text: 'RESTARTING BOT PROCESS...' }, { quoted: msg });
@@ -377,6 +400,7 @@ ${sections}
         name: 'shutdown',
         aliases: ['off'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Stop the bot process.',
         async execute({ sock, msg, from }) {
             await sock.sendMessage(from, { text: 'SHUTDOWN REQUESTED.' }, { quoted: msg });
@@ -387,6 +411,7 @@ ${sections}
         name: 'eval',
         aliases: ['run'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Evaluate JavaScript expression.',
         usage: '<code>',
         async execute({ sock, msg, from, text }) {
@@ -403,6 +428,7 @@ ${sections}
         name: 'exec',
         aliases: ['shell'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Run shell command on host.',
         usage: '<cmd>',
         async execute({ sock, msg, from, args }) {
@@ -418,6 +444,7 @@ ${sections}
         name: 'reload',
         aliases: ['reloadcmd'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Reload command modules.',
         async execute({ sock, msg, from }) {
             require('./index').loadCommands();
@@ -428,6 +455,7 @@ ${sections}
         name: 'clearcache',
         aliases: [],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Clear node module cache for bot commands.',
         async execute({ sock, msg, from }) {
             for (const key of Object.keys(require.cache)) {
@@ -595,6 +623,8 @@ ${sections}
         name: 'logoutwa',
         aliases: ['unpair'],
         category: 'OWNER',
+        ownerOnly: true,
+        destructive: true,
         description: 'Logout WhatsApp session on phone.',
         async execute({ sock, msg, from }) {
             await sock.sendMessage(from, { text: 'LOGGING OUT LINKED SESSION...' }, { quoted: msg });
@@ -624,6 +654,7 @@ ${sections}
         name: 'addwhite',
         aliases: ['addwhitelist'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Add number to whitelist.',
         usage: '<number>',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -639,6 +670,7 @@ ${sections}
         name: 'delwhite',
         aliases: ['delwhitelist'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Remove number from whitelist.',
         usage: '<number>',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
@@ -660,6 +692,7 @@ ${sections}
         name: 'maintenance',
         aliases: ['maint'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Toggle maintenance mode (persisted).',
         async execute({ sock, msg, from, getSettings, saveSettings }) {
             const s = getSettings();
@@ -672,6 +705,7 @@ ${sections}
         name: 'announce',
         aliases: ['notice'],
         category: 'OWNER',
+        ownerOnly: true,
         description: 'Send announcement to self chat.',
         usage: '<text>',
         async execute({ sock, msg, from, args, BOT_NAME }) {
@@ -685,7 +719,7 @@ ${sections}
         category: 'OWNER',
         description: 'List owner management commands.',
         async execute({ sock, msg, from }) {
-            await sock.sendMessage(from, { text: 'Owner: .ping .menu .alive .owner .account .uptime .speed .setpp .setbio .block .unblock .listblocked .broadcast .eval .exec .restart .shutdown .reload .sysinfo .cpu .ram .maintenance .setprefix .setbotname .setownername' }, { quoted: msg });
+            await sock.sendMessage(from, { text: 'Owner: .ping .menu .alive .owner .account .uptime .speed .setpp .setbio .block .unblock .listblocked .broadcast .eval .exec .update .restart .shutdown .reload .sysinfo .cpu .ram .maintenance .setprefix .setbotname .setownername' }, { quoted: msg });
         }
     },
     {
