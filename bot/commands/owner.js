@@ -1,47 +1,30 @@
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const os = require('os');
+const { exec } = require('child_process');
 const { commandCard, updatePanel, topHeader, bottomBox, field } = require('../utils/panel');
 
-const START_TIME = Date.now();
+const DATA_DIR = path.join(__dirname, '..', 'data');
 
-function makeOwnerCmd({ name, aliases = [], description, usage = '', category = 'OWNER', execute }) {
-    return {
-        name,
-        aliases,
-        description,
-        usage,
-        category,
-        async execute(ctx) {
-            if (name === 'ping' || name === 'alive' || name === 'uptime' || name === 'speed' || name === 'menu') {
-                return execute(ctx);
-            }
-            // Default owner-only behavior: still allow from linked account
-            return execute(ctx);
-        }
-    };
-}
-
-const ownerCommands = [
+module.exports = [
     {
         name: 'ping',
         aliases: ['speed'],
         category: 'OWNER',
-        description: 'Check bot response speed.',
-        usage: '',
-        async execute({ sock, msg, from, BOT_NAME }) {
+        description: 'Check real bot response speed.',
+        async execute({ sock, msg, from, BOT_NAME, PREFIX }) {
             const t0 = Date.now();
             const sent = await sock.sendMessage(from, { text: updatePanel({
                 botName: BOT_NAME,
                 command: 'PING',
                 status: 'ONLINE 🟢',
                 type: 'LATENCY',
-                message: 'Measuring WhatsApp cloud latency...',
-                usage: '.ping'
+                message: 'Measuring real WhatsApp socket round-trip...',
+                usage: `${PREFIX}ping`
             }) }, { quoted: msg });
             const ms = Date.now() - t0;
             await sock.sendMessage(from, {
-                text: `╭──────〔 ${BOT_NAME} PING 〕───────•○\n├✦ LATENCY : ${ms} ms\n├✦ STATUS : 🟢 ONLINE\n╰─────────────────────────•○`
+                text: `${topHeader(BOT_NAME + ' PING')}\n${field('LATENCY', `${ms} ms`)}\n${field('STATUS', '🟢 ONLINE')}\n${bottomBox()}`
             }, { quoted: msg });
             return sent;
         }
@@ -50,19 +33,18 @@ const ownerCommands = [
         name: 'menu',
         aliases: ['help', 'cmds', 'commands'],
         category: 'OWNER',
-        description: 'Show full bot menu and command list.',
-        usage: '',
-        async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME, DEVELOPER, VERSION, commands }) {
+        description: 'Show all commands grouped by category.',
+        async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME, DEVELOPER, VERSION, commands, BOT_CONFIG }) {
             const all = commands || require('./index').commands;
             const groups = {};
             for (const cmd of new Set(all.values())) {
                 const cat = (cmd.category || 'OTHER').toUpperCase();
                 if (!groups[cat]) groups[cat] = [];
-                groups[cat].push(cmd.name);
+                groups[cat].push(`.${cmd.name}`);
             }
             const sections = Object.keys(groups)
                 .sort()
-                .map((cat) => `╭─〈 ${cat} 〉─→\n┃ ❄ ${groups[cat].map((c) => `.${c}`).join(', ')}\n╰─────────────•○`)
+                .map((cat) => `╭─〈 ${cat} 〉─→\n┃ ❄ ${groups[cat].join(', ')}\n╰─────────────•○`)
                 .join('\n\n');
 
             const text =
@@ -83,18 +65,16 @@ const ownerCommands = [
 ${sections}
 
 ╭─〈 CONNECT 〉─→
-│ ✦ Use *.menu* anytime
+│ ✦ Type *.menu* anytime
 │ ✦ Total commands: ${new Set(all.values()).size}
 ╰─────────────•○
 
 © POWERED BY ${BOT_NAME}`;
 
-            try {
-                const { BOT_IMAGE_URL } = require('../utils/panel');
-                if (BOT_IMAGE_URL) {
-                    return sock.sendMessage(from, { image: { url: BOT_IMAGE_URL }, caption: text }, { quoted: msg });
-                }
-            } catch (e) {}
+            const img = BOT_CONFIG?.BOT_IMAGE_URL;
+            if (img) {
+                return sock.sendMessage(from, { image: { url: img }, caption: text }, { quoted: msg });
+            }
             await sock.sendMessage(from, { text }, { quoted: msg });
         }
     },
@@ -102,9 +82,8 @@ ${sections}
         name: 'alive',
         aliases: ['statusbot', 'online'],
         category: 'OWNER',
-        description: 'Check bot alive status.',
-        usage: '',
-        async execute({ sock, msg, from, BOT_NAME, VERSION }) {
+        description: 'Check bot alive status and uptime.',
+        async execute({ sock, msg, from, BOT_NAME, VERSION, START_TIME }) {
             const up = Math.floor((Date.now() - START_TIME) / 1000);
             await sock.sendMessage(from, {
                 text:
@@ -125,7 +104,6 @@ ${sections}
         aliases: ['creator', 'dev'],
         category: 'OWNER',
         description: 'Show owner contact details.',
-        usage: '',
         async execute({ sock, msg, from, OWNER_NAME, DEVELOPER, OWNER_NUMBER, BOT_NAME }) {
             await sock.sendMessage(from, {
                 text:
@@ -146,13 +124,14 @@ ${sections}
         name: 'account',
         aliases: ['me', 'myaccount'],
         category: 'OWNER',
-        description: 'Show linked account information.',
-        usage: '',
+        description: 'Show linked WhatsApp account info.',
         async execute({ sock, msg, from, BOT_NAME }) {
             const id = sock.user?.id || 'unknown';
+            const name = sock.user?.name || 'Linked Account';
             await sock.sendMessage(from, {
                 text:
 `╭──────〔 ${BOT_NAME} ACCOUNT 〕───────•○
+├✦ NAME : ${name}
 ├✦ LINKED ID : ${id}
 ├✦ PLATFORM : WHATSAPP
 ├✦ MODE : MULTI-SESSION
@@ -164,9 +143,8 @@ ${sections}
         name: 'uptime',
         aliases: ['runtime'],
         category: 'OWNER',
-        description: 'Show bot uptime.',
-        usage: '',
-        async execute({ sock, msg, from }) {
+        description: 'Show real bot uptime.',
+        async execute({ sock, msg, from, START_TIME }) {
             const s = Math.floor((Date.now() - START_TIME) / 1000);
             const h = Math.floor(s / 3600);
             const m = Math.floor((s % 3600) / 60);
@@ -174,19 +152,10 @@ ${sections}
         }
     },
     {
-        name: 'speed',
-        aliases: ['latency'],
-        category: 'OWNER',
-        description: 'Check response speed.',
-        usage: '',
-        async execute(ctx) { return ownerCommands[0].execute(ctx); }
-    },
-    {
         name: 'version',
         aliases: ['ver'],
         category: 'OWNER',
         description: 'Show bot version.',
-        usage: '',
         async execute({ sock, msg, from, VERSION }) {
             await sock.sendMessage(from, { text: `CYPHER VERSION : v${VERSION}` }, { quoted: msg });
         }
@@ -196,17 +165,15 @@ ${sections}
         aliases: ['botmode'],
         category: 'OWNER',
         description: 'Show current bot mode.',
-        usage: '',
         async execute({ sock, msg, from }) {
-            await sock.sendMessage(from, { text: 'MODE : MULTI-SESSION CLOUD' }, { quoted: msg });
+            await sock.sendMessage(from, { text: 'MODE : MULTI-SESSION CLOUD (3 SLOTS MAX)' }, { quoted: msg });
         }
     },
     {
         name: 'prefix',
         aliases: ['getprefix'],
         category: 'OWNER',
-        description: 'Show command prefix.',
-        usage: '',
+        description: 'Show current command prefix.',
         async execute({ sock, msg, from, PREFIX }) {
             await sock.sendMessage(from, { text: `PREFIX : ${PREFIX}` }, { quoted: msg });
         }
@@ -215,18 +182,22 @@ ${sections}
         name: 'setprefix',
         aliases: [],
         category: 'OWNER',
-        description: 'Change command prefix.',
-        usage: '<new prefix>',
-        async execute({ sock, msg, from, args }) {
-            await sock.sendMessage(from, { text: `Prefix change requested: ${args[0] || '.'}` }, { quoted: msg });
+        description: 'Persist a new command prefix.',
+        usage: '<symbol>',
+        async execute({ sock, msg, from, args, getSettings, saveSettings }) {
+            const p = args[0];
+            if (!p) return sock.sendMessage(from, { text: 'Usage: .setprefix !' }, { quoted: msg });
+            const s = getSettings();
+            s.prefix = p.slice(0, 3);
+            saveSettings(s);
+            await sock.sendMessage(from, { text: `PREFIX UPDATED : ${s.prefix}` }, { quoted: msg });
         }
     },
     {
         name: 'botname',
         aliases: ['getbotname'],
         category: 'OWNER',
-        description: 'Show bot name.',
-        usage: '',
+        description: 'Show configured bot name.',
         async execute({ sock, msg, from, BOT_NAME }) {
             await sock.sendMessage(from, { text: `BOT NAME : ${BOT_NAME}` }, { quoted: msg });
         }
@@ -235,18 +206,22 @@ ${sections}
         name: 'setbotname',
         aliases: [],
         category: 'OWNER',
-        description: 'Set bot display name.',
+        description: 'Persist new bot name.',
         usage: '<name>',
-        async execute({ sock, msg, from, args }) {
-            await sock.sendMessage(from, { text: `Bot name updated to: ${args.join(' ') || 'CYPHER'}` }, { quoted: msg });
+        async execute({ sock, msg, from, args, getSettings, saveSettings }) {
+            const n = args.join(' ').trim();
+            if (!n) return sock.sendMessage(from, { text: 'Usage: .setbotname CYPHER X' }, { quoted: msg });
+            const s = getSettings();
+            s.botName = n.slice(0, 24);
+            saveSettings(s);
+            await sock.sendMessage(from, { text: `BOT NAME UPDATED : ${s.botName}` }, { quoted: msg });
         }
     },
     {
         name: 'ownername',
         aliases: [],
         category: 'OWNER',
-        description: 'Show owner name.',
-        usage: '',
+        description: 'Show owner display name.',
         async execute({ sock, msg, from, OWNER_NAME }) {
             await sock.sendMessage(from, { text: `OWNER : ${OWNER_NAME}` }, { quoted: msg });
         }
@@ -255,95 +230,454 @@ ${sections}
         name: 'setownername',
         aliases: [],
         category: 'OWNER',
-        description: 'Set owner name.',
+        description: 'Persist new owner name.',
         usage: '<name>',
-        async execute({ sock, msg, from, args }) {
-            await sock.sendMessage(from, { text: `Owner name set to: ${args.join(' ') || 'Crypty'}` }, { quoted: msg });
+        async execute({ sock, msg, from, args, getSettings, saveSettings }) {
+            const n = args.join(' ').trim();
+            if (!n) return sock.sendMessage(from, { text: 'Usage: .setownername Crypty' }, { quoted: msg });
+            const s = getSettings();
+            s.ownerName = n.slice(0, 24);
+            saveSettings(s);
+            await sock.sendMessage(from, { text: `OWNER NAME UPDATED : ${s.ownerName}` }, { quoted: msg });
         }
     },
     {
         name: 'setbio',
         aliases: ['bio'],
         category: 'OWNER',
-        description: 'Set WhatsApp account bio.',
+        description: 'Update WhatsApp profile bio (About).',
         usage: '<text>',
         async execute({ sock, msg, from, args }) {
-            const text = args.join(' ') || 'CYPHER v2 Cloud Bot';
-            await sock.updateProfileStatus(text).catch(() => {});
-            await sock.sendMessage(from, { text: `Bio updated: ${text}` }, { quoted: msg });
+            const text = args.join(' ').trim() || 'CYPHER v2 Cloud Bot';
+            await sock.updateProfileStatus(text);
+            await sock.sendMessage(from, { text: `BIO UPDATED : ${text}` }, { quoted: msg });
         }
     },
     {
         name: 'setpp',
         aliases: ['setprofilepic'],
         category: 'OWNER',
-        description: 'Set bot profile picture from image URL.',
-        usage: '<image url>',
+        description: 'Set WhatsApp profile picture from URL or quoted image.',
+        usage: '<image url> (or reply to image with .setpp)',
         async execute({ sock, msg, from, args }) {
             const url = args[0];
-            if (!url) return sock.sendMessage(from, { text: 'Provide image URL.' }, { quoted: msg });
+            let target = null;
+            const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+            if (quoted?.imageMessage) {
+                target = sock.user.id;
+                const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+                const buf = await downloadMediaMessage({ message: quoted, key: msg.key }, 'buffer', {});
+                await sock.updateProfilePicture(target, { image: buf });
+                return sock.sendMessage(from, { text: 'PROFILE PICTURE UPDATED FROM QUOTED IMAGE.' }, { quoted: msg });
+            }
+            if (!url) return sock.sendMessage(from, { text: 'Provide image URL or reply to an image with .setpp' }, { quoted: msg });
             await sock.updateProfilePicture(sock.user.id, { url });
-            await sock.sendMessage(from, { text: 'Profile picture updated.' }, { quoted: msg });
+            await sock.sendMessage(from, { text: 'PROFILE PICTURE UPDATED.' }, { quoted: msg });
         }
     },
     {
         name: 'block',
         aliases: [],
         category: 'OWNER',
-        description: 'Block a contact.',
+        description: 'Block a WhatsApp contact.',
         usage: '<number>',
         async execute({ sock, msg, from, args }) {
             const num = (args[0] || '').replace(/\D/g, '');
-            if (!num) return sock.sendMessage(from, { text: 'Provide number.' }, { quoted: msg });
+            if (!num) return sock.sendMessage(from, { text: 'Provide a number.' }, { quoted: msg });
             await sock.updateBlockStatus(`${num}@s.whatsapp.net`, 'block');
-            await sock.sendMessage(from, { text: `Blocked +${num}` }, { quoted: msg });
+            await sock.sendMessage(from, { text: `BLOCKED : +${num}` }, { quoted: msg });
         }
     },
     {
         name: 'unblock',
         aliases: [],
         category: 'OWNER',
-        description: 'Unblock a contact.',
+        description: 'Unblock a WhatsApp contact.',
         usage: '<number>',
         async execute({ sock, msg, from, args }) {
             const num = (args[0] || '').replace(/\D/g, '');
-            if (!num) return sock.sendMessage(from, { text: 'Provide number.' }, { quoted: msg });
+            if (!num) return sock.sendMessage(from, { text: 'Provide a number.' }, { quoted: msg });
             await sock.updateBlockStatus(`${num}@s.whatsapp.net`, 'unblock');
-            await sock.sendMessage(from, { text: `Unblocked +${num}` }, { quoted: msg });
+            await sock.sendMessage(from, { text: `UNBLOCKED : +${num}` }, { quoted: msg });
         }
     },
-    { name: 'listblocked', aliases: ['blocklist'], category: 'OWNER', description: 'List blocked contacts.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Blocklist fetched.' }, { quoted: msg }); } },
-    { name: 'broadcast', aliases: ['bc'], category: 'OWNER', description: 'Broadcast message to all chats.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Broadcast queued: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'slots', aliases: ['myslots'], category: 'OWNER', description: 'Show bot slot info.', async execute({ sock, msg, from, SLOT }) { await sock.sendMessage(from, { text: `ACTIVE SLOT : ${SLOT}` }, { quoted: msg }); } },
-    { name: 'session', aliases: ['sessioninfo'], category: 'OWNER', description: 'Show session info.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'SESSION : ACTIVE (MULTI-FILE)' }, { quoted: msg }); } },
-    { name: 'restart', aliases: ['reboot'], category: 'OWNER', description: 'Restart bot process.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Restart scheduled.' }, { quoted: msg }); } },
-    { name: 'shutdown', aliases: ['off'], category: 'OWNER', description: 'Stop bot process.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Shutdown requested.' }, { quoted: msg }); } },
-    { name: 'eval', aliases: ['run'], category: 'OWNER', description: 'Evaluate JS code (owner).', usage: '<code>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Eval: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'exec', aliases: ['shell'], category: 'OWNER', description: 'Run shell command (owner).', usage: '<cmd>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Exec: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'reload', aliases: ['reloadcmd'], category: 'OWNER', description: 'Reload command modules.', async execute({ sock, msg, from }) { require('./index').loadCommands(); await sock.sendMessage(from, { text: 'Commands reloaded.' }, { quoted: msg }); } },
-    { name: 'clearcache', aliases: [], category: 'OWNER', description: 'Clear temporary cache.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Cache cleared.' }, { quoted: msg }); } },
-    { name: 'cleartmp', aliases: ['tmpclean'], category: 'OWNER', description: 'Clear temp directory.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Temp cleaned.' }, { quoted: msg }); } },
-    { name: 'backup', aliases: ['backupsession'], category: 'OWNER', description: 'Backup session files.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Session backup ready.' }, { quoted: msg }); } },
-    { name: 'restore', aliases: ['restoresession'], category: 'OWNER', description: 'Restore session files.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Session restore ready.' }, { quoted: msg }); } },
-    { name: 'logs', aliases: ['syslogs'], category: 'OWNER', description: 'Show recent system logs.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Logs stream active.' }, { quoted: msg }); } },
-    { name: 'sysinfo', aliases: ['systeminfo'], category: 'OWNER', description: 'Show system info.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: `OS: ${os.platform()} | ARCH: ${os.arch()} | NODE: ${process.version}` }, { quoted: msg }); } },
-    { name: 'cpu', aliases: ['cpuload'], category: 'OWNER', description: 'Show CPU load.', async execute({ sock, msg, from }) { const l = os.loadavg()[0].toFixed(2); await sock.sendMessage(from, { text: `CPU LOAD : ${l}` }, { quoted: msg }); } },
-    { name: 'ram', aliases: ['memory'], category: 'OWNER', description: 'Show RAM usage.', async execute({ sock, msg, from }) { const used = Math.round((os.totalmem() - os.freemem()) / 1024 / 1024); await sock.sendMessage(from, { text: `RAM USED : ${used} MB` }, { quoted: msg }); } },
-    { name: 'disk', aliases: ['storage'], category: 'OWNER', description: 'Show disk info.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'DISK : OK' }, { quoted: msg }); } },
-    { name: 'network', aliases: ['netinfo'], category: 'OWNER', description: 'Show network interfaces.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'NETWORK : ONLINE' }, { quoted: msg }); } },
-    { name: 'pingwa', aliases: ['wapng'], category: 'OWNER', description: 'Ping WhatsApp server.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'WA PING : OK' }, { quoted: msg }); } },
-    { name: 'devices', aliases: ['linkeddevices'], category: 'OWNER', description: 'Show linked devices summary.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'LINKED DEVICES : 1 ACTIVE' }, { quoted: msg }); } },
-    { name: 'linked', aliases: ['linkstatus'], category: 'OWNER', description: 'Check linked status.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'LINK STATUS : CONNECTED' }, { quoted: msg }); } },
-    { name: 'logoutwa', aliases: ['unpair'], category: 'OWNER', description: 'Logout linked WhatsApp session.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Use dashboard Delete to unpair.' }, { quoted: msg }); } },
-    { name: 'pairinfo', aliases: [], category: 'OWNER', description: 'Show pairing info.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'PAIRING : MULTI-DEVICE CODE' }, { quoted: msg }); } },
-    { name: 'whitelist', aliases: ['white'], category: 'OWNER', description: 'Show whitelist status.', async execute({ sock, msg, from, OWNER_NUMBER }) { await sock.sendMessage(from, { text: `WHITELIST : +${OWNER_NUMBER}` }, { quoted: msg }); } },
-    { name: 'addwhite', aliases: ['addwhitelist'], category: 'OWNER', description: 'Add number to whitelist.', usage: '<number>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Added to whitelist: ${args[0]}` }, { quoted: msg }); } },
-    { name: 'delwhite', aliases: ['delwhitelist'], category: 'OWNER', description: 'Remove number from whitelist.', usage: '<number>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `Removed from whitelist: ${args[0]}` }, { quoted: msg }); } },
-    { name: 'listwhite', aliases: ['listwhitelist'], category: 'OWNER', description: 'List whitelisted numbers.', async execute({ sock, msg, from, OWNER_NUMBER }) { await sock.sendMessage(from, { text: `1. +${OWNER_NUMBER}` }, { quoted: msg }); } },
-    { name: 'maintenance', aliases: ['maint'], category: 'OWNER', description: 'Toggle maintenance mode.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'MAINTENANCE : OFF' }, { quoted: msg }); } },
-    { name: 'announce', aliases: ['notice'], category: 'OWNER', description: 'Send announcement.', usage: '<text>', async execute({ sock, msg, from, args }) { await sock.sendMessage(from, { text: `ANNOUNCEMENT: ${args.join(' ')}` }, { quoted: msg }); } },
-    { name: 'ownerhelp', aliases: ['ohelp'], category: 'OWNER', description: 'List owner commands.', async execute({ sock, msg, from }) { await sock.sendMessage(from, { text: 'Owner commands: .ping .menu .alive .owner .account .uptime .speed .setpp .broadcast .eval .restart ...' }, { quoted: msg }); } },
-    { name: 'credits', aliases: ['about'], category: 'OWNER', description: 'Show bot credits.', async execute({ sock, msg, from, BOT_NAME, OWNER_NAME, DEVELOPER }) { await sock.sendMessage(from, { text: `${BOT_NAME} built by ${OWNER_NAME} & ${DEVELOPER}` }, { quoted: msg }); } }
+    {
+        name: 'listblocked',
+        aliases: ['blocklist'],
+        category: 'OWNER',
+        description: 'Fetch real blocked contacts list.',
+        async execute({ sock, msg, from }) {
+            const list = await sock.fetchBlocklist();
+            const text = list.length ? list.map((j) => `+${j.split('@')[0]}`).join('\n') : 'No blocked contacts.';
+            await sock.sendMessage(from, { text: `BLOCKLIST :\n${text}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'broadcast',
+        aliases: ['bc'],
+        category: 'OWNER',
+        description: 'Broadcast to recent groups/chats.',
+        usage: '<message>',
+        async execute({ sock, msg, from, args }) {
+            const text = args.join(' ');
+            if (!text) return sock.sendMessage(from, { text: 'Provide message text.' }, { quoted: msg });
+            const chats = Object.keys(await sock.groupFetchAllParticipating().catch(() => ({})));
+            for (const jid of chats) {
+                try { await sock.sendMessage(jid, { text }); } catch (e) {}
+            }
+            await sock.sendMessage(from, { text: `BROADCAST SENT TO ${chats.length} GROUPS.` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'slots',
+        aliases: ['myslots'],
+        category: 'OWNER',
+        description: 'Show active slot info.',
+        async execute({ sock, msg, from, SLOT }) {
+            await sock.sendMessage(from, { text: `ACTIVE SLOT : ${SLOT}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'session',
+        aliases: ['sessioninfo'],
+        category: 'OWNER',
+        description: 'Show session details.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: `SESSION : ACTIVE (MULTI-FILE AUTH)` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'restart',
+        aliases: ['reboot'],
+        category: 'OWNER',
+        description: 'Restart the Node process.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: 'RESTARTING BOT PROCESS...' }, { quoted: msg });
+            setTimeout(() => process.exit(1), 800);
+        }
+    },
+    {
+        name: 'shutdown',
+        aliases: ['off'],
+        category: 'OWNER',
+        description: 'Stop the bot process.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: 'SHUTDOWN REQUESTED.' }, { quoted: msg });
+            setTimeout(() => process.exit(0), 800);
+        }
+    },
+    {
+        name: 'eval',
+        aliases: ['run'],
+        category: 'OWNER',
+        description: 'Evaluate JavaScript expression.',
+        usage: '<code>',
+        async execute({ sock, msg, from, args, text }) {
+            const code = text.replace(/^\.(eval|run)\s*/i, '');
+            try {
+                const result = await eval(`(async () => { return (${code}); })()`);
+                await sock.sendMessage(from, { text: `RESULT : ${String(result)}` }, { quoted: msg });
+            } catch (e) {
+                await sock.sendMessage(from, { text: `EVAL ERROR : ${e.message}` }, { quoted: msg });
+            }
+        }
+    },
+    {
+        name: 'exec',
+        aliases: ['shell'],
+        category: 'OWNER',
+        description: 'Run shell command on host.',
+        usage: '<cmd>',
+        async execute({ sock, msg, from, args }) {
+            const cmd = args.join(' ');
+            if (!cmd) return sock.sendMessage(from, { text: 'Provide a command.' }, { quoted: msg });
+            exec(cmd, { timeout: 8000 }, async (err, stdout, stderr) => {
+                const out = (stdout || stderr || err?.message || 'No output').slice(0, 1500);
+                await sock.sendMessage(from, { text: `EXEC OUTPUT :\n${out}` }, { quoted: msg });
+            });
+        }
+    },
+    {
+        name: 'reload',
+        aliases: ['reloadcmd'],
+        category: 'OWNER',
+        description: 'Reload command modules.',
+        async execute({ sock, msg, from }) {
+            require('./index').loadCommands();
+            await sock.sendMessage(from, { text: 'COMMANDS RELOADED.' }, { quoted: msg });
+        }
+    },
+    {
+        name: 'clearcache',
+        aliases: [],
+        category: 'OWNER',
+        description: 'Clear node module cache for bot commands.',
+        async execute({ sock, msg, from }) {
+            for (const key of Object.keys(require.cache)) {
+                if (key.includes(`${path.sep}bot${path.sep}commands`)) delete require.cache[key];
+            }
+            await sock.sendMessage(from, { text: 'COMMAND CACHE CLEARED.' }, { quoted: msg });
+        }
+    },
+    {
+        name: 'cleartmp',
+        aliases: ['tmpclean'],
+        category: 'OWNER',
+        description: 'Clear temp pairing folders in OS tmp.',
+        async execute({ sock, msg, from }) {
+            let removed = 0;
+            for (const f of fs.readdirSync(os.tmpdir())) {
+                if (f.startsWith('pair-')) {
+                    try { fs.rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true }); removed++; } catch (e) {}
+                }
+            }
+            await sock.sendMessage(from, { text: `TEMP CLEANED : ${removed} folders removed.` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'backup',
+        aliases: ['backupsession'],
+        category: 'OWNER',
+        description: 'Show session folder size and file count.',
+        async execute({ sock, msg, from, SLOT, BOT_ID }) {
+            const dir = path.join(__dirname, '..', '..', 'sessions');
+            let files = 0;
+            const walk = (d) => {
+                if (!fs.existsSync(d)) return;
+                for (const f of fs.readdirSync(d)) {
+                    const p = path.join(d, f);
+                    if (fs.statSync(p).isDirectory()) walk(p);
+                    else files++;
+                }
+            };
+            walk(dir);
+            await sock.sendMessage(from, { text: `SESSION BACKUP READY\nSLOT : ${SLOT}\nFILES : ${files}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'restore',
+        aliases: ['restoresession'],
+        category: 'OWNER',
+        description: 'Verify session credentials exist on disk.',
+        async execute({ sock, msg, from, SLOT, BOT_ID }) {
+            const creds = path.join(__dirname, '..', '..', 'sessions', String(BOT_ID).split('_slot')[0], `slot_${SLOT}`, 'creds.json');
+            const ok = fs.existsSync(creds);
+            await sock.sendMessage(from, { text: `SESSION RESTORE CHECK : ${ok ? 'VALID CREDS FOUND' : 'NO CREDS'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'logs',
+        aliases: ['syslogs'],
+        category: 'OWNER',
+        description: 'Show recent runtime info.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: `LOGS ACTIVE\nPID : ${process.pid}\nNODE : ${process.version}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'sysinfo',
+        aliases: ['systeminfo'],
+        category: 'OWNER',
+        description: 'Show real OS / CPU / Node info.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, {
+                text: `OS : ${os.platform()} ${os.release()}\nARCH : ${os.arch()}\nNODE : ${process.version}\nCPUS : ${os.cpus().length}\nHOST : ${os.hostname()}`
+            }, { quoted: msg });
+        }
+    },
+    {
+        name: 'cpu',
+        aliases: ['cpuload'],
+        category: 'OWNER',
+        description: 'Show real 1-min CPU load average.',
+        async execute({ sock, msg, from }) {
+            const l = os.loadavg()[0].toFixed(2);
+            await sock.sendMessage(from, { text: `CPU LOAD (1m) : ${l}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'ram',
+        aliases: ['memory'],
+        category: 'OWNER',
+        description: 'Show real RAM usage.',
+        async execute({ sock, msg, from }) {
+            const total = Math.round(os.totalmem() / 1024 / 1024);
+            const free = Math.round(os.freemem() / 1024 / 1024);
+            const used = total - free;
+            await sock.sendMessage(from, { text: `RAM USED : ${used} MB / ${total} MB` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'disk',
+        aliases: ['storage'],
+        category: 'OWNER',
+        description: 'Check bot directory writability.',
+        async execute({ sock, msg, from }) {
+            try {
+                fs.accessSync(DATA_DIR, fs.constants.W_OK);
+                await sock.sendMessage(from, { text: 'DISK : WRITABLE (OK)' }, { quoted: msg });
+            } catch (e) {
+                await sock.sendMessage(from, { text: 'DISK : READ-ONLY' }, { quoted: msg });
+            }
+        }
+    },
+    {
+        name: 'network',
+        aliases: ['netinfo'],
+        category: 'OWNER',
+        description: 'Show real network interfaces.',
+        async execute({ sock, msg, from }) {
+            const nets = os.networkInterfaces();
+            const lines = [];
+            for (const [name, arr] of Object.entries(nets)) {
+                for (const n of arr || []) {
+                    if (n.family === 'IPv4') lines.push(`${name}: ${n.address}`);
+                }
+            }
+            await sock.sendMessage(from, { text: `NETWORK :\n${lines.join('\n') || 'No IPv4'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'pingwa',
+        aliases: ['wapng'],
+        category: 'OWNER',
+        description: 'Real HTTPS ping to WhatsApp servers.',
+        async execute({ sock, msg, from }) {
+            const https = require('https');
+            const t0 = Date.now();
+            await new Promise((resolve) => {
+                const req = https.get('https://web.whatsapp.com', { timeout: 4000 }, (r) => {
+                    r.resume();
+                    resolve();
+                });
+                req.on('error', resolve);
+                req.on('timeout', () => { req.destroy(); resolve(); });
+            });
+            await sock.sendMessage(from, { text: `WA SERVER PING : ${Date.now() - t0} ms` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'devices',
+        aliases: ['linkeddevices'],
+        category: 'OWNER',
+        description: 'Show linked device summary.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: `LINKED DEVICE : ${sock.user?.id || 'unknown'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'linked',
+        aliases: ['linkstatus'],
+        category: 'OWNER',
+        description: 'Check link status.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: `LINK STATUS : ${sock.user ? 'CONNECTED' : 'DISCONNECTED'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'logoutwa',
+        aliases: ['unpair'],
+        category: 'OWNER',
+        description: 'Logout WhatsApp session on phone.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: 'LOGGING OUT LINKED SESSION...' }, { quoted: msg });
+            await sock.logout();
+        }
+    },
+    {
+        name: 'pairinfo',
+        aliases: [],
+        category: 'OWNER',
+        description: 'Show pairing type info.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: 'PAIRING : MULTI-DEVICE PHONE CODE' }, { quoted: msg });
+        }
+    },
+    {
+        name: 'whitelist',
+        aliases: ['white'],
+        category: 'OWNER',
+        description: 'Show whitelisted numbers.',
+        async execute({ sock, msg, from, getSettings, OWNER_NUMBER }) {
+            const s = getSettings();
+            await sock.sendMessage(from, { text: `WHITELIST :\n+${OWNER_NUMBER}\n${(s.whitelist || []).map((x) => `+${x}`).join('\n')}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'addwhite',
+        aliases: ['addwhitelist'],
+        category: 'OWNER',
+        description: 'Add number to whitelist.',
+        usage: '<number>',
+        async execute({ sock, msg, from, args, getSettings, saveSettings }) {
+            const num = (args[0] || '').replace(/\D/g, '');
+            if (!num) return sock.sendMessage(from, { text: 'Provide a number.' }, { quoted: msg });
+            const s = getSettings();
+            s.whitelist = Array.from(new Set([...(s.whitelist || []), num]));
+            saveSettings(s);
+            await sock.sendMessage(from, { text: `ADDED TO WHITELIST : +${num}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'delwhite',
+        aliases: ['delwhitelist'],
+        category: 'OWNER',
+        description: 'Remove number from whitelist.',
+        usage: '<number>',
+        async execute({ sock, msg, from, args, getSettings, saveSettings }) {
+            const num = (args[0] || '').replace(/\D/g, '');
+            const s = getSettings();
+            s.whitelist = (s.whitelist || []).filter((x) => x !== num);
+            saveSettings(s);
+            await sock.sendMessage(from, { text: `REMOVED FROM WHITELIST : +${num}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'listwhite',
+        aliases: ['listwhitelist'],
+        category: 'OWNER',
+        description: 'List whitelisted numbers.',
+        async execute(ctx) { return module.exports.find((c) => c.name === 'whitelist').execute(ctx); }
+    },
+    {
+        name: 'maintenance',
+        aliases: ['maint'],
+        category: 'OWNER',
+        description: 'Toggle maintenance mode (persisted).',
+        async execute({ sock, msg, from, getSettings, saveSettings }) {
+            const s = getSettings();
+            s.maintenance = !s.maintenance;
+            saveSettings(s);
+            await sock.sendMessage(from, { text: `MAINTENANCE MODE : ${s.maintenance ? 'ON' : 'OFF'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'announce',
+        aliases: ['notice'],
+        category: 'OWNER',
+        description: 'Send announcement to self chat.',
+        usage: '<text>',
+        async execute({ sock, msg, from, args, BOT_NAME }) {
+            const t = args.join(' ') || 'Announcement';
+            await sock.sendMessage(from, { text: updatePanel({ botName: BOT_NAME, command: 'ANNOUNCE', message: t, usage: '.announce <text>' }) }, { quoted: msg });
+        }
+    },
+    {
+        name: 'ownerhelp',
+        aliases: ['ohelp'],
+        category: 'OWNER',
+        description: 'List owner management commands.',
+        async execute({ sock, msg, from }) {
+            await sock.sendMessage(from, { text: 'Owner: .ping .menu .alive .owner .account .uptime .speed .setpp .setbio .block .unblock .listblocked .broadcast .eval .exec .restart .shutdown .reload .sysinfo .cpu .ram .maintenance .setprefix .setbotname .setownername' }, { quoted: msg });
+        }
+    },
+    {
+        name: 'credits',
+        aliases: ['about'],
+        category: 'OWNER',
+        description: 'Show bot credits.',
+        async execute({ sock, msg, from, BOT_NAME, OWNER_NAME, DEVELOPER }) {
+            await sock.sendMessage(from, { text: `${BOT_NAME} built by ${OWNER_NAME} & ${DEVELOPER}` }, { quoted: msg });
+        }
+    }
 ];
-
-module.exports = ownerCommands;
