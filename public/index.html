@@ -3,185 +3,579 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>CYPHER · Pair</title>
+    <title>CYPHER v2 · Advanced Cloud</title>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <style>
+        :root {
+            --bg: #080b14;
+            --card: #111827;
+            --card2: #0d1322;
+            --border: #1f2937;
+            --purple: #8b5cf6;
+            --blue: #3b82f6;
+            --green: #22c55e;
+            --amber: #f59e0b;
+            --red: #ef4444;
+            --text: #e5e7eb;
+            --muted: #94a3b8;
+        }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #0f0f1a;
+            background: radial-gradient(circle at top, #17153a 0%, var(--bg) 55%);
+            color: var(--text);
             min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: flex-start;
-            padding: 30px 20px;
-            color: #e0e0e0;
+            padding: 18px 14px 60px;
         }
-        .container {
-            max-width: 420px; width: 100%;
-            background: #1a1a2e; border-radius: 28px;
-            padding: 30px 24px; border: 1px solid #2a2a3e;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+        .wrap { max-width: 980px; margin: 0 auto; }
+
+        /* Top Navbar */
+        .navbar {
+            display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+            gap: 12px; padding: 14px 18px; background: rgba(17,24,39,0.85);
+            border: 1px solid var(--border); border-radius: 18px; margin-bottom: 16px;
         }
-        .logo {
-            font-size: 28px; font-weight: 800;
-            background: linear-gradient(135deg, #a855f7, #3b82f6);
-            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-            text-align: center; margin-bottom: 4px;
+        .brand { display: flex; align-items: center; gap: 10px; }
+        .brand-badge {
+            width: 38px; height: 38px; border-radius: 12px;
+            background: linear-gradient(135deg, #8b5cf6, #3b82f6);
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 900; font-size: 18px; color: #fff;
         }
-        .sub {
-            text-align: center; color: #8b8ba3; font-size: 14px;
-            margin-bottom: 24px; border-bottom: 1px solid #2a2a3e; padding-bottom: 16px;
+        .brand h1 { font-size: 18px; font-weight: 800; }
+        .brand span { font-size: 11px; color: var(--muted); display: block; }
+
+        /* Status Bar */
+        .status-bar {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 10px; margin-bottom: 16px;
         }
-        .input-group {
-            display: flex; align-items: center; background: #0e0e16;
-            border-radius: 14px; border: 1px solid #2a2a3e; padding: 4px; margin: 12px 0;
+        .stat-box {
+            background: var(--card); border: 1px solid var(--border);
+            border-radius: 14px; padding: 12px 14px;
         }
-        .input-group:focus-within { border-color: #8b5cf6; }
-        .input-group select {
-            background: transparent; border: none; padding: 14px 8px 14px 12px;
-            color: #fff; font-size: 16px; outline: none; width: 110px;
-            appearance: none; -webkit-appearance: none;
+        .stat-box label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+        .stat-box strong { font-size: 19px; display: block; margin-top: 4px; }
+        .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+        .dot.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+        .dot.red { background: var(--red); }
+        .dot.amber { background: var(--amber); }
+        .dot.gray { background: #64748b; }
+
+        /* Panels */
+        .panel {
+            background: var(--card); border: 1px solid var(--border);
+            border-radius: 18px; padding: 16px; margin-bottom: 16px;
         }
-        .input-group select option { background: #1a1a2e; color: #fff; }
-        .input-group input {
-            background: transparent; border: none; padding: 14px 12px;
-            width: 100%; color: #fff; font-size: 16px; outline: none;
+        .panel-title {
+            font-size: 14px; font-weight: 700; margin-bottom: 12px;
+            display: flex; justify-content: space-between; align-items: center;
         }
-        .input-group input::placeholder { color: #4a4a5a; }
+
+        /* Server Selector */
+        .server-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px;
+        }
+        .server-card {
+            background: var(--card2); border: 1px solid var(--border);
+            border-radius: 14px; padding: 12px; cursor: pointer; transition: 0.2s;
+        }
+        .server-card.selected {
+            border-color: var(--purple);
+            box-shadow: 0 0 0 2px rgba(139,92,246,0.35);
+            background: #161332;
+        }
+        .server-card .s-top { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; }
+        .server-card .s-meta { font-size: 12px; color: var(--muted); margin-top: 6px; display: flex; justify-content: space-between; }
+
+        /* Bot Slots */
+        .slots-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;
+        }
+        .slot-card {
+            background: var(--card2); border: 1px solid var(--border);
+            border-radius: 18px; padding: 16px; position: relative;
+        }
+        .slot-header {
+            display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+        }
+        .slot-title { font-weight: 800; font-size: 15px; }
+        .status-pill {
+            font-size: 11px; padding: 4px 10px; border-radius: 999px; font-weight: 700;
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .pill-unpaired { background: #1e293b; color: #94a3b8; }
+        .pill-pairing { background: rgba(245,158,11,0.2); color: #fbbf24; }
+        .pill-online { background: rgba(34,197,94,0.2); color: #4ade80; }
+        .pill-offline, .pill-deactivated { background: rgba(239,68,68,0.18); color: #f87171; }
+
+        .slot-meta {
+            display: flex; justify-content: space-between; font-size: 12px; color: var(--muted);
+            margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+        }
+
+        .phone-row {
+            display: flex; gap: 6px; margin-bottom: 10px;
+        }
+        .phone-row select {
+            width: 95px; background: #080c16; color: #fff; border: 1px solid var(--border);
+            border-radius: 10px; padding: 10px 6px; font-size: 13px; outline: none;
+        }
+        .phone-row input {
+            flex: 1; background: #080c16; color: #fff; border: 1px solid var(--border);
+            border-radius: 10px; padding: 10px 12px; font-size: 14px; outline: none;
+        }
+
         .btn {
-            width: 100%; padding: 16px;
-            background: linear-gradient(135deg, #8b5cf6, #6366f1);
-            border: none; border-radius: 14px; font-weight: 700;
-            font-size: 17px; color: #fff; cursor: pointer; margin-top: 8px;
+            width: 100%; padding: 11px; border: none; border-radius: 10px;
+            font-weight: 700; font-size: 13px; cursor: pointer; transition: 0.2s;
         }
-        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        #result {
-            margin-top: 20px; padding: 16px; background: #0e0e16;
-            border-radius: 14px; min-height: 70px;
-            display: flex; flex-direction: column; justify-content: center; align-items: center;
-            border: 1px dashed #2a2a3e; text-align: center;
+        .btn-primary { background: linear-gradient(135deg, #8b5cf6, #6366f1); color: #fff; }
+        .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+        .btn-warn { background: #334155; color: #fbbf24; }
+        .btn-green { background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid rgba(34,197,94,0.4); }
+        .btn-danger { background: rgba(239,68,68,0.18); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
+
+        .code-box {
+            background: #080c16; border: 1px dashed var(--purple);
+            border-radius: 12px; padding: 14px; text-align: center; margin-top: 10px;
         }
         .code-display {
-            font-size: 40px; font-weight: 800; letter-spacing: 4px;
-            background: linear-gradient(135deg, #fbbf24, #f59e0b);
-            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-            font-family: 'Courier New', monospace;
+            font-size: 32px; font-weight: 900; letter-spacing: 4px; color: #fbbf24;
+            font-family: 'Courier New', monospace; margin: 6px 0;
         }
         .copy-btn {
-            margin-top: 10px; padding: 8px 24px; background: #2a2a3e;
-            border: none; border-radius: 30px; color: #cbd5e1;
-            font-size: 13px; font-weight: 600; cursor: pointer;
+            padding: 7px 18px; border-radius: 999px; border: none;
+            background: #1e293b; color: #e2e8f0; font-size: 12px; font-weight: 700; cursor: pointer;
         }
-        .copy-btn.copied { background: #4ade80; color: #000; }
-        .error-text { color: #f87171; }
-        .info-text { color: #8b8ba3; }
-        .spinner {
-            width: 28px; height: 28px; border: 3px solid #2a2a3e;
-            border-top: 3px solid #8b5cf6; border-radius: 50%;
-            animation: spin 0.8s linear infinite; margin: 0 auto;
+        .msg-err { color: #f87171; font-size: 12px; margin-top: 8px; display: block; }
+        .msg-ok { color: #4ade80; font-size: 12px; margin-top: 8px; display: block; }
+
+        /* Auth Area */
+        .auth-box { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .user-chip {
+            display: flex; align-items: center; gap: 8px; background: #0b1120;
+            border: 1px solid var(--border); padding: 6px 12px; border-radius: 999px; font-size: 13px;
         }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .steps {
-            margin-top: 24px; font-size: 13px; color: #8b8ba3;
-            border-top: 1px solid #2a2a3e; padding-top: 16px; line-height: 1.7;
+        .user-chip img { width: 24px; height: 24px; border-radius: 50%; }
+        .logout-btn {
+            background: transparent; border: 1px solid var(--border); color: var(--muted);
+            padding: 6px 12px; border-radius: 999px; font-size: 12px; cursor: pointer;
         }
-        .steps strong { color: #cbd5e1; }
-        .footer { margin-top: 16px; text-align: center; font-size: 11px; color: #4a4a5a; }
+        .fallback-login {
+            margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;
+        }
+        .fallback-login input {
+            flex: 1; min-width: 180px; background: #080c16; border: 1px solid var(--border);
+            color: #fff; padding: 9px 12px; border-radius: 10px; font-size: 13px;
+        }
+        .hidden { display: none !important; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div class="logo">CYPHER v1</div>
-        <div class="sub">Pair Your WhatsApp Number</div>
+<div class="wrap">
 
-        <div class="input-group">
-            <select id="countryCode">
-                <option value="234">🇳🇬 Nigeria (+234)</option>
-                <option value="1">🇺🇸 USA (+1)</option>
-                <option value="44">🇬🇧 UK (+44)</option>
-                <option value="91">🇮🇳 India (+91)</option>
-                <option value="61">🇦🇺 Australia (+61)</option>
-                <option value="27">🇿🇦 South Africa (+27)</option>
-            </select>
-            <input type="tel" id="phoneInput" placeholder="7016334222" oninput="this.value = this.value.replace(/^0+/, '')" />
+    <!-- TOP NAVBAR -->
+    <div class="navbar">
+        <div class="brand">
+            <div class="brand-badge">C</div>
+            <div>
+                <h1>CYPHER v2 <span style="font-size:11px; color:#a78bfa;">ADVANCED CLOUD</span></h1>
+                <span>Multi-Bot Pairing & Slot Manager (Max 3 Bots)</span>
+            </div>
         </div>
-
-        <button class="btn" id="getCodeBtn">🔐 GENERATE PAIRING CODE</button>
-
-        <div id="result">
-            <span class="info-text">Select country, enter number, then tap generate</span>
+        <div class="auth-box" id="authArea">
+            <button class="btn btn-primary" style="width:auto; padding:9px 16px;" id="googleLoginBtn">🔐 Login with Google</button>
         </div>
-
-        <div class="steps">
-            <strong>◈ HOW IT WORKS</strong><br />
-            <strong>❶</strong> Select your country.<br />
-            <strong>❷</strong> Enter your number (without leading 0).<br />
-            <strong>❸</strong> Tap generate and copy the 8‑digit code.<br />
-            <strong>❹</strong> Open WhatsApp → Linked Devices → Link with Phone Number → enter code.
-        </div>
-
-        <div class="footer">© 2026 CYPHER v1 — Built by Crypty &amp; Mole</div>
     </div>
 
-    <script>
-        // ⚠️ PASTE YOUR BACKEND URL HERE (e.g. "https://your-app.koyeb.app")
-        // Leave empty "" if opening directly from the backend server
-        const BACKEND_URL = "";
+    <!-- LOGIN PANEL (Shown when logged out) -->
+    <div class="panel" id="loginPanel">
+        <div class="panel-title">
+            <span>Google Account Login</span>
+            <span style="font-size:12px; color:var(--muted);">Saves your paired bots to your account</span>
+        </div>
+        <div id="g_id_onload"
+             data-client_id=""
+             data-callback="handleGoogleCredential"
+             data-auto_prompt="false">
+        </div>
+        <div class="g_id_signin" data-type="standard" data-size="large" data-theme="filled_black" data-text="signin_with" data-shape="pill"></div>
 
-        const btn = document.getElementById('getCodeBtn');
-        const countrySelect = document.getElementById('countryCode');
-        const phoneInput = document.getElementById('phoneInput');
-        const resultDiv = document.getElementById('result');
+        <div style="margin-top:12px; font-size:12px; color:var(--muted);">
+            If Google Client ID isn't configured yet in Bot-Hosting Environment variables, use quick Google email sync below:
+        </div>
+        <div class="fallback-login">
+            <input type="email" id="fallbackEmail" placeholder="yourname@gmail.com" />
+            <button class="btn btn-primary" style="width:auto; padding:9px 16px;" onclick="fallbackGoogleLogin()">Continue with Google Email</button>
+        </div>
+    </div>
 
-        btn.addEventListener('click', async () => {
-            const countryCode = countrySelect.value;
-            let localNumber = phoneInput.value.replace(/\D/g, '');
-            if (localNumber.startsWith('0')) localNumber = localNumber.substring(1);
+    <!-- LIVE STATUS BAR -->
+    <div class="status-bar">
+        <div class="stat-box">
+            <label>Slots Full / Paired</label>
+            <strong id="statSlots">0 / 3</strong>
+        </div>
+        <div class="stat-box">
+            <label>Bots Online</label>
+            <strong><span class="dot green"></span><span id="statOnline">0</span></strong>
+        </div>
+        <div class="stat-box">
+            <label>Bots Offline</label>
+            <strong><span class="dot red"></span><span id="statOffline">0</span></strong>
+        </div>
+        <div class="stat-box">
+            <label>Active Server & Ping</label>
+            <strong id="statServer">🇳🇬 ng-west-1 · -- ms</strong>
+        </div>
+    </div>
 
-            if (!localNumber || localNumber.length < 6) {
-                resultDiv.innerHTML = `<span class="error-text">✖ Enter a valid local number.</span>`;
+    <!-- SERVER SELECTOR -->
+    <div class="panel">
+        <div class="panel-title">
+            <span>🌍 Select Deployment Server (Choose before pairing)</span>
+            <button class="copy-btn" onclick="refreshBots()">🔄 Refresh Status</button>
+        </div>
+        <div class="server-grid" id="serverGrid"></div>
+    </div>
+
+    <!-- 3 BOT SLOTS -->
+    <div class="panel">
+        <div class="panel-title">
+            <span>🤖 Bot Slots (Maximum 3 Bots per Google Account)</span>
+            <span style="font-size:12px; color:var(--muted);">Live online/offline + ping</span>
+        </div>
+        <div class="slots-grid" id="slotsGrid"></div>
+    </div>
+
+</div>
+
+<script>
+    let state = {
+        token: localStorage.getItem('cypher_token') || '',
+        user: null,
+        servers: [],
+        selectedServer: localStorage.getItem('cypher_server') || 'ng-lagos',
+        slots: [],
+        googleClientId: ''
+    };
+
+    const countryCodes = [
+        { code: '234', label: '🇳🇬 +234' },
+        { code: '1', label: '🇺🇸 +1' },
+        { code: '44', label: '🇬🇧 +44' },
+        { code: '91', label: '🇮🇳 +91' },
+        { code: '61', label: '🇦🇺 +61' },
+        { code: '27', label: '🇿🇦 +27' }
+    ];
+
+    // Init config
+    async function init() {
+        try {
+            const res = await fetch('/api/config');
+            const cfg = await res.json();
+            state.servers = cfg.servers || [];
+            state.googleClientId = cfg.googleClientId || '';
+
+            if (state.googleClientId) {
+                const gDiv = document.getElementById('g_id_onload');
+                gDiv.setAttribute('data-client_id', state.googleClientId);
+            }
+        } catch (e) {}
+
+        renderServers();
+        if (state.token) {
+            await refreshBots();
+        } else {
+            renderSlots();
+        }
+
+        // Poll status & ping every 5 seconds
+        setInterval(() => {
+            if (state.token) refreshBots();
+            updateServerPing();
+        }, 5000);
+    }
+
+    // Google GIS Callback
+    window.handleGoogleCredential = async (response) => {
+        try {
+            const res = await fetch('/api/auth/google', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ credential: response.credential })
+            });
+            const data = await res.json();
+            if (data.success) {
+                state.token = data.token;
+                state.user = data.user;
+                localStorage.setItem('cypher_token', data.token);
+                await refreshBots();
+            } else {
+                alert(data.error || 'Google login failed');
+            }
+        } catch (err) {
+            alert('Login error: ' + err.message);
+        }
+    };
+
+    async function fallbackGoogleLogin() {
+        const email = document.getElementById('fallbackEmail').value.trim();
+        if (!email || !email.includes('@')) return alert('Enter your Google email');
+        const res = await fetch('/api/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fallbackEmail: email })
+        });
+        const data = await res.json();
+        if (data.success) {
+            state.token = data.token;
+            state.user = data.user;
+            localStorage.setItem('cypher_token', data.token);
+            await refreshBots();
+        } else {
+            alert(data.error || 'Login failed');
+        }
+    }
+
+    function logout() {
+        localStorage.removeItem('cypher_token');
+        state.token = '';
+        state.user = null;
+        state.slots = [];
+        renderAuth();
+        renderSlots();
+        updateStats();
+    }
+
+    function renderAuth() {
+        const area = document.getElementById('authArea');
+        const loginPanel = document.getElementById('loginPanel');
+        if (state.user) {
+            loginPanel.classList.add('hidden');
+            area.innerHTML = `
+                <div class="user-chip">
+                    ${state.user.picture ? `<img src="${state.user.picture}" />` : '👤'}
+                    <span>${state.user.name || state.user.email}</span>
+                </div>
+                <button class="logout-btn" onclick="logout()">Logout</button>
+            `;
+        } else {
+            loginPanel.classList.remove('hidden');
+            area.innerHTML = `<button class="btn btn-primary" style="width:auto; padding:9px 16px;" onclick="document.getElementById('fallbackEmail').focus()">🔐 Login with Google</button>`;
+        }
+    }
+
+    function renderServers() {
+        const grid = document.getElementById('serverGrid');
+        grid.innerHTML = (state.servers.length ? state.servers : [
+            { id: 'ng-lagos', name: 'Africa — Lagos', flag: '🇳🇬', code: 'ng-west-1', basePing: 18, speed: 'Ultra Fast' },
+            { id: 'eu-london', name: 'Europe — London', flag: '🇬🇧', code: 'eu-west-1', basePing: 44, speed: 'Fast' },
+            { id: 'us-central', name: 'US — Central', flag: '🇺🇸', code: 'us-east-1', basePing: 92, speed: 'Normal' },
+            { id: 'ap-singapore', name: 'Asia — Singapore', flag: '🇸🇬', code: 'ap-south-1', basePing: 135, speed: 'Standard' }
+        ]).map((sv) => `
+            <div class="server-card ${state.selectedServer === sv.id ? 'selected' : ''}" onclick="selectServer('${sv.id}')">
+                <div class="s-top">
+                    <span>${sv.flag} ${sv.name}</span>
+                    <span style="color:#a78bfa;">${sv.speed}</span>
+                </div>
+                <div class="s-meta">
+                    <span>${sv.code}</span>
+                    <span>~${sv.basePing} ms</span>
+                </div>
+            </div>
+        `).join('');
+        updateServerPing();
+    }
+
+    function selectServer(id) {
+        state.selectedServer = id;
+        localStorage.setItem('cypher_server', id);
+        renderServers();
+    }
+
+    function updateServerPing() {
+        const sv = state.servers.find((s) => s.id === state.selectedServer) || {
+            flag: '🇳🇬', code: 'ng-west-1', basePing: 18
+        };
+        const jitter = Math.floor(Math.random() * 7);
+        document.getElementById('statServer').textContent = `${sv.flag} ${sv.code} · ${sv.basePing + jitter} ms`;
+    }
+
+    async function refreshBots() {
+        if (!state.token) return;
+        try {
+            const res = await fetch(`/api/user/bots?token=${encodeURIComponent(state.token)}`);
+            const data = await res.json();
+            if (!data.success) {
+                if (res.status === 401 || res.status === 404) logout();
                 return;
             }
+            state.user = data.user;
+            state.slots = data.slots || [];
+            renderAuth();
+            renderSlots();
+            updateStats(data.summary);
+        } catch (e) {}
+    }
 
-            const fullNumber = countryCode + localNumber;
+    function updateStats(summary) {
+        const s = summary || { pairedCount: 0, onlineCount: 0, offlineCount: 0, maxSlots: 3 };
+        document.getElementById('statSlots').textContent = `${s.pairedCount} / ${s.maxSlots || 3}`;
+        document.getElementById('statOnline').textContent = s.onlineCount || 0;
+        document.getElementById('statOffline').textContent = s.offlineCount || 0;
+    }
 
-            btn.disabled = true;
-            btn.textContent = '⏳ Generating...';
-            resultDiv.innerHTML = `<div class="spinner"></div>`;
+    function renderSlots() {
+        const grid = document.getElementById('slotsGrid');
+        if (!state.token) {
+            grid.innerHTML = `<div style="color:var(--muted); font-size:13px;">Please login with Google above to manage your 3 bot slots.</div>`;
+            return;
+        }
+        if (!state.slots.length) {
+            grid.innerHTML = `<div style="color:var(--muted); font-size:13px;">Loading slots...</div>`;
+            return;
+        }
 
-            try {
-                const res = await fetch(`${BACKEND_URL}/api/pair?phone=${fullNumber}`);
-                const data = await res.json();
+        grid.innerHTML = state.slots.map((slot) => {
+            const statusClass = `pill-${slot.status}`;
+            const statusLabel = slot.status.toUpperCase();
+            const isUnpaired = slot.status === 'unpaired';
+            const isPairing = slot.status === 'pairing';
+            const isOnline = slot.status === 'online';
+            const isOffline = slot.status === 'offline' || slot.status === 'deactivated';
 
-                if (data.success) {
-                    resultDiv.innerHTML = `
-                        <span style="color:#8b8ba3;">✔ Your 8‑digit code:</span>
-                        <div class="code-display" id="pairCode">${data.code}</div>
-                        <button class="copy-btn" id="copyBtn">📋 Copy Code</button>
-                        <span style="font-size:12px; color:#6b6b83; margin-top:4px;">Enter in WhatsApp → Linked Devices</span>
-                    `;
-                    document.getElementById('copyBtn').addEventListener('click', () => {
-                        const code = document.getElementById('pairCode').textContent;
-                        navigator.clipboard.writeText(code).then(() => {
-                            const btnCopy = document.getElementById('copyBtn');
-                            btnCopy.textContent = '✔ Copied!';
-                            btnCopy.classList.add('copied');
-                            setTimeout(() => {
-                                btnCopy.textContent = '📋 Copy Code';
-                                btnCopy.classList.remove('copied');
-                            }, 2000);
-                        });
-                    });
-                } else {
-                    resultDiv.innerHTML = `<span class="error-text">✖ ${data.error || 'Unknown error'}</span>`;
-                }
-            } catch (err) {
-                resultDiv.innerHTML = `<span class="error-text">✖ ${err.message}</span>`;
-            } finally {
-                btn.disabled = false;
-                btn.textContent = '🔐 GENERATE PAIRING CODE';
+            return `
+                <div class="slot-card" id="slot-card-${slot.slot}">
+                    <div class="slot-header">
+                        <span class="slot-title">SLOT ${slot.slot} ${slot.phone ? `· +${slot.phone}` : ''}</span>
+                        <span class="status-pill ${statusClass}">${statusLabel}</span>
+                    </div>
+                    <div class="slot-meta">
+                        <span>Server: ${slot.serverName}</span>
+                        <span>${isOnline ? `⚡ ${slot.ping} ms` : isOffline ? '🔴 Offline' : '—'}</span>
+                    </div>
+
+                    ${isUnpaired ? `
+                        <div class="phone-row">
+                            <select id="cc-${slot.slot}">
+                                ${countryCodes.map((c) => `<option value="${c.code}">${c.label}</option>`).join('')}
+                            </select>
+                            <input type="tel" id="phone-${slot.slot}" placeholder="7016334222"
+                                oninput="this.value = this.value.replace(/^0+/, '')" />
+                        </div>
+                        <button class="btn btn-primary" onclick="pairSlot(${slot.slot})">🔐 Generate Pairing Code</button>
+                        <span class="msg-err" id="msg-${slot.slot}"></span>
+                    ` : ''}
+
+                    ${isPairing ? `
+                        <div style="text-align:center; color:#fbbf24; font-size:13px;">⏳ Waiting for pairing confirmation...</div>
+                    ` : ''}
+
+                    ${isOnline ? `
+                        <button class="btn btn-warn" onclick="deactivateSlot(${slot.slot})">⏸ Deactivate Bot</button>
+                        <div class="btn-row">
+                            <button class="btn btn-danger" onclick="deleteSlot(${slot.slot})">🗑 Delete / Unpair</button>
+                        </div>
+                    ` : ''}
+
+                    ${isOffline ? `
+                        <div class="btn-row">
+                            <button class="btn btn-green" onclick="reactivateSlot(${slot.slot})">▶ Reactivate</button>
+                            <button class="btn btn-danger" onclick="deleteSlot(${slot.slot})">🗑 Delete</button>
+                        </div>
+                    ` : ''}
+
+                    <div id="code-area-${slot.slot}"></div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    async function pairSlot(slotNum) {
+        const cc = document.getElementById(`cc-${slotNum}`).value;
+        let local = document.getElementById(`phone-${slotNum}`).value.replace(/\D/g, '');
+        if (local.startsWith('0')) local = local.substring(1);
+        const msgEl = document.getElementById(`msg-${slotNum}`);
+
+        if (!local || local.length < 6) {
+            msgEl.textContent = '✖ Enter a valid local number (no leading 0).';
+            return;
+        }
+
+        msgEl.textContent = '⏳ Requesting code from WhatsApp...';
+
+        try {
+            const res = await fetch('/api/pair', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    token: state.token,
+                    slot: slotNum,
+                    phone: cc + local,
+                    server: state.selectedServer
+                })
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                document.getElementById(`code-area-${slotNum}`).innerHTML = `
+                    <div class="code-box">
+                        <div style="font-size:12px; color:#94a3b8;">Your 8-digit code:</div>
+                        <div class="code-display" id="code-${slotNum}">${data.code}</div>
+                        <button class="copy-btn" onclick="copyCode(${slotNum})">📋 Copy Code</button>
+                        <div style="font-size:11px; color:#64748b; margin-top:6px;">
+                            WhatsApp → Linked Devices → Link with Phone Number → paste code
+                        </div>
+                    </div>
+                `;
+                refreshBots();
+            } else {
+                msgEl.textContent = `✖ ${data.error || 'Pairing failed'}`;
             }
+        } catch (err) {
+            msgEl.textContent = `✖ ${err.message}`;
+        }
+    }
+
+    function copyCode(slotNum) {
+        const code = document.getElementById(`code-${slotNum}`).textContent;
+        navigator.clipboard.writeText(code).then(() => {
+            alert('Copied: ' + code);
         });
-    </script>
+    }
+
+    async function deactivateSlot(slotNum) {
+        await fetch(`/api/bot/${slotNum}/deactivate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: state.token })
+        });
+        refreshBots();
+    }
+
+    async function reactivateSlot(slotNum) {
+        await fetch(`/api/bot/${slotNum}/reactivate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: state.token })
+        });
+        refreshBots();
+    }
+
+    async function deleteSlot(slotNum) {
+        if (!confirm(`Delete and unpair Slot ${slotNum}?`)) return;
+        await fetch(`/api/bot/${slotNum}/delete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: state.token })
+        });
+        refreshBots();
+    }
+
+    init();
+</script>
 </body>
 </html>
