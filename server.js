@@ -7,13 +7,16 @@ const https = require('https');
 
 if (typeof globalThis.crypto === 'undefined') globalThis.crypto = crypto;
 
+const baileys = require('@whiskeysockets/baileys');
 const {
     makeWASocket,
     useMultiFileAuthState,
     Browsers,
     fetchLatestBaileysVersion,
     DisconnectReason
-} = require('@whiskeysockets/baileys');
+} = baileys;
+
+const fetchLatestWaWebVersion = baileys.fetchLatestWaWebVersion || null;
 
 const { loadCommands } = require('./bot/commands');
 const { handleAI } = require('./bot/commands/ai');
@@ -96,6 +99,31 @@ function getSessionDir(userKey, slot) {
     const dir = path.join(SESSIONS_ROOT, userKey, `slot_${slot}`);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     return dir;
+}
+
+// Fetches the real live WhatsApp Web version (fixes "Couldn't link device")
+async function getWaVersion() {
+    try {
+        if (typeof fetchLatestWaWebVersion === 'function') {
+            const res = await fetchLatestWaWebVersion({});
+            if (res && res.version) {
+                console.log('Using WA Web version:', res.version.join('.'));
+                return res.version;
+            }
+        }
+    } catch (e) {
+        console.log('fetchLatestWaWebVersion failed:', e.message);
+    }
+
+    try {
+        const res = await fetchLatestBaileysVersion();
+        if (res && res.version) {
+            console.log('Fallback Baileys version:', res.version.join('.'));
+            return res.version;
+        }
+    } catch (e) {}
+
+    return [2, 3000, 1015901307];
 }
 
 function measureLatency(host) {
@@ -326,15 +354,15 @@ async function connectExistingBot(user, slotNum) {
         if (!creds || !creds.me) return;
 
         const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
-        let version;
-        try { version = (await fetchLatestBaileysVersion()).version; } catch (e) {}
+        const version = await getWaVersion();
 
         const sock = makeWASocket({
             version,
             auth: state,
             printQRInTerminal: false,
             syncFullHistory: false,
-            browser: Browsers.macOS('Safari'),
+            browser: Browsers.ubuntu('Chrome'),
+            markOnlineOnConnect: false,
             logger: pino({ level: 'silent' })
         });
 
@@ -380,6 +408,7 @@ async function connectExistingBot(user, slotNum) {
     }
 })();
 
+// ========== FIXED PAIRING ENDPOINT ==========
 app.post('/api/pair', async (req, res) => {
     const { token, slot, phone, server } = req.body || {};
     const userKey = token || req.headers['x-user-token'];
@@ -404,6 +433,7 @@ app.post('/api/pair', async (req, res) => {
     const sessionDir = getSessionDir(userKey, slotNum);
     const credsPath = path.join(sessionDir, 'creds.json');
 
+    // If already paired, block re-pair unless deleted first
     if (fs.existsSync(credsPath)) {
         try {
             const oldCreds = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
@@ -413,27 +443,34 @@ app.post('/api/pair', async (req, res) => {
         } catch (e) {}
     }
 
+    // Clean stale/corrupt unpaired session files before requesting a fresh code
+    try {
+        fs.rmSync(sessionDir, { recursive: true, force: true });
+        fs.mkdirSync(sessionDir, { recursive: true });
+    } catch (e) {}
+
     slotData.server = SERVERS.some((s) => s.id === server) ? server : 'ng-lagos';
     saveDB(db);
 
     try {
         const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
-        let version;
-        try { version = (await fetchLatestBaileysVersion()).version; } catch (e) {}
+        const version = await getWaVersion();
 
         const sock = makeWASocket({
             version,
             auth: state,
             printQRInTerminal: false,
             syncFullHistory: false,
-            browser: Browsers.macOS('Safari'),
+            browser: Browsers.ubuntu('Chrome'),
+            markOnlineOnConnect: false,
             logger: pino({ level: 'silent' })
         });
 
         sock.ev.on('creds.update', saveCreds);
 
+        // Wait for socket init
         await new Promise((resolve) => {
-            const timer = setTimeout(resolve, 2500);
+            const timer = setTimeout(resolve, 2200);
             sock.ev.on('connection.update', (u) => {
                 if (u.qr || u.connection) {
                     clearTimeout(timer);
@@ -442,15 +479,19 @@ app.post('/api/pair', async (req, res) => {
             });
         });
 
+        console.log(`Requesting pairing code for +${cleanPhone} on slot ${slotNum}...`);
         const code = await sock.requestPairingCode(cleanPhone);
+        console.log(`Pairing code generated for +${cleanPhone}: ${code}`);
+
         pairingCache.set(slotData.botId, { code, sock, pairing: true });
         slotData.phone = cleanPhone;
         slotData.status = 'pairing';
         saveDB(db);
 
         sock.ev.on('connection.update', (update) => {
-            const { connection } = update;
+            const { connection, lastDisconnect } = update;
             if (connection === 'open') {
+                console.log(`Slot ${slotNum} paired successfully (+${cleanPhone})`);
                 pairingCache.delete(slotData.botId);
                 slotData.status = 'online';
                 saveDB(db);
@@ -459,14 +500,20 @@ app.post('/api/pair', async (req, res) => {
                 activeBots.set(slotData.botId, { sock, slot: slotNum, userKey, ping: sv.basePing });
                 attachBotHandlers(sock, slotData.botId, slotNum, cleanPhone);
             } else if (connection === 'close') {
+                const statusCode = lastDisconnect?.error?.output?.statusCode;
+                console.log(`Slot ${slotNum} pairing socket closed. Status:`, statusCode);
                 pairingCache.delete(slotData.botId);
                 if (slotData.status === 'pairing') {
                     slotData.status = 'unpaired';
                     saveDB(db);
                 }
+                if (statusCode !== DisconnectReason.loggedOut) {
+                    try { sock.end(); } catch (e) {}
+                }
             }
         });
 
+        // Pairing window timeout (2 minutes)
         setTimeout(() => {
             if (pairingCache.has(slotData.botId)) {
                 pairingCache.delete(slotData.botId);
@@ -480,6 +527,7 @@ app.post('/api/pair', async (req, res) => {
 
         return res.json({ success: true, slot: slotNum, code, server: slotData.server });
     } catch (error) {
+        console.error('Pair error:', error.message);
         slotData.status = 'unpaired';
         saveDB(db);
         return res.status(500).json({ success: false, error: error.message });
