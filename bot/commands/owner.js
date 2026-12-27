@@ -36,19 +36,26 @@ module.exports = [
         description: 'Show all commands grouped by category.',
         async execute({ sock, msg, from, PREFIX, BOT_NAME, OWNER_NAME, DEVELOPER, VERSION, commands, BOT_CONFIG, getImagePayload }) {
             const all = commands || require('./index').commands;
+            const unique = [...new Set(all.values())];
+
             const groups = {};
-            for (const cmd of new Set(all.values())) {
+            for (const cmd of unique) {
                 const cat = (cmd.category || 'OTHER').toUpperCase();
                 if (!groups[cat]) groups[cat] = [];
                 groups[cat].push(`.${cmd.name}`);
             }
+
             const sections = Object.keys(groups)
                 .sort()
-                .map((cat) => `╭─〈 ${cat} 〉─→\n┃ ❄ ${groups[cat].join(', ')}\n╰─────────────•○`)
+                .map((cat) => {
+                    const list = groups[cat];
+                    const lines = list.map((c) => `│ ❄ ${c}`).join('\n');
+                    return `╭─〈 ${cat} 〉──\n${lines}\n╰──────────•○`;
+                })
                 .join('\n\n');
 
             const text =
-`╭──────〔 ${BOT_NAME} 〕───────•○
+`╭──〔 ${BOT_NAME} 〕──•○
 ├✦ STATUS : 🟢 ONLINE
 ├✦ MODE : MULTI-SESSION
 ├✦ PLATFORM : WHATSAPP
@@ -56,7 +63,7 @@ module.exports = [
 ├✦ DEV : ${DEVELOPER}
 ├✦ VERSION : ${VERSION}
 ├✦ PREFIX : ${PREFIX}
-╰─────────────────────────•○
+╰────────────────•○
 
 «✦ ${BOT_NAME} IS NOW ONLINE !»
 
@@ -64,21 +71,29 @@ module.exports = [
 
 ${sections}
 
-╭─〈 CONNECT 〉─→
+╭─〈 CONNECT 〉──
 │ ✦ Type *.menu* anytime
-│ ✦ Total commands: ${new Set(all.values()).size}
-╰─────────────•○
+│ ✦ Total commands: ${unique.length}
+╰──────────•○
 
 © POWERED BY ${BOT_NAME}`;
 
+            // Send bot image separately with short caption (WhatsApp image captions max ~1024 chars)
             const img = BOT_CONFIG?.BOT_IMAGE_URL;
             if (img) {
                 const helper = getImagePayload || require('../index').getImagePayload;
                 const payload = helper ? helper(img) : null;
                 if (payload) {
-                    return sock.sendMessage(from, { ...payload, caption: text }, { quoted: msg });
+                    try {
+                        await sock.sendMessage(from, {
+                            ...payload,
+                            caption: `${BOT_NAME} COMMAND MENU`
+                        }, { quoted: msg });
+                    } catch (e) {}
                 }
             }
+
+            // Send full vertical command list
             await sock.sendMessage(from, { text }, { quoted: msg });
         }
     },
@@ -91,13 +106,13 @@ ${sections}
             const up = Math.floor((Date.now() - START_TIME) / 1000);
             await sock.sendMessage(from, {
                 text:
-`╭──────〔 ${BOT_NAME} 〕───────•○
+`╭──〔 ${BOT_NAME} 〕──•○
 ├✦ STATUS : 🟢 ONLINE
 ├✦ MODE : MULTI-SESSION
 ├✦ PLATFORM : WHATSAPP
 ├✦ UPTIME : ${up}s
 ├✦ VERSION : ${VERSION}
-╰─────────────────────────•○
+╰────────────────•○
 
 «✦ ${BOT_NAME} IS ALIVE AND READY !»`
             }, { quoted: msg });
@@ -111,16 +126,16 @@ ${sections}
         async execute({ sock, msg, from, OWNER_NAME, DEVELOPER, OWNER_NUMBER, BOT_NAME }) {
             await sock.sendMessage(from, {
                 text:
-`╭──────〔 ${BOT_NAME} OWNER 〕───────•○
+`╭──〔 ${BOT_NAME} OWNER 〕──•○
 ├✦ OWNER : ${OWNER_NAME}
 ├✦ DEVELOPER : ${DEVELOPER}
 ├✦ NUMBER : +${OWNER_NUMBER}
 ├✦ STATUS : 🟢 ONLINE
-╰─────────────────────────•○
+╰────────────────•○
 
-╭─〈 CONTACT 〉─→
+╭─〈 CONTACT 〉──
 │ ✦ https://wa.me/${OWNER_NUMBER}
-╰─────────────•○`
+╰──────────•○`
             }, { quoted: msg });
         }
     },
@@ -134,12 +149,12 @@ ${sections}
             const name = sock.user?.name || 'Linked Account';
             await sock.sendMessage(from, {
                 text:
-`╭──────〔 ${BOT_NAME} ACCOUNT 〕───────•○
+`╭──〔 ${BOT_NAME} ACCOUNT 〕──•○
 ├✦ NAME : ${name}
 ├✦ LINKED ID : ${id}
 ├✦ PLATFORM : WHATSAPP
 ├✦ MODE : MULTI-SESSION
-╰─────────────────────────•○`
+╰────────────────•○`
             }, { quoted: msg });
         }
     },
