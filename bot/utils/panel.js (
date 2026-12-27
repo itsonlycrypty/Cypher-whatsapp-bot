@@ -1,10 +1,3 @@
-// Replace BOT_IMAGE_URL with your uploaded image URL or local path when ready
-const BOT_IMAGE_URL = '';
-
-function line(len = 25) {
-    return '─'.repeat(len) + '•○';
-}
-
 function topHeader(title = 'CYPHER') {
     return `╭──────〔 ${title} 〕───────•○`;
 }
@@ -13,7 +6,7 @@ function bottomBox() {
     return `╰─────────────────────────•○`;
 }
 
-function field(label, value) {
+function field(label, value = '') {
     return `├✦ ${label} : ${value}`;
 }
 
@@ -28,10 +21,10 @@ function section(title, lines = []) {
 function commandCard({
     botName = 'CYPHER',
     cmd,
-    category,
-    description,
+    category = 'GENERAL',
+    description = '',
     aliases = [],
-    usage,
+    usage = '',
     theme = 'CYBER',
     extra = []
 }) {
@@ -58,12 +51,12 @@ function commandCard({
 function updatePanel({
     botName = 'CYPHER',
     command,
-    status = 'FIXED ✅',
+    status = 'UPDATED ✅',
     type = 'SYSTEM',
     dev = 'Crypty',
-    message,
-    usage,
-    footer = 'https://cypher-cloud.example'
+    message = '',
+    usage = '',
+    footer = 'POWERED BY CYPHER'
 }) {
     return [
         topHeader(`${botName} UPDATE`),
@@ -81,7 +74,7 @@ function updatePanel({
         '',
         `┃ «✦ COMMAND : ${usage}»`,
         '',
-        '〔 🔗 CONNECT 〕',
+        '〔 🔗 INFO 〕',
         '',
         `┃ «${footer}»`,
         '',
@@ -92,7 +85,6 @@ function updatePanel({
 }
 
 module.exports = {
-    BOT_IMAGE_URL,
     topHeader,
     bottomBox,
     field,
