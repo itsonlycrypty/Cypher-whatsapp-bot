@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '2.3.2',
+    VERSION: '2.3.3',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -28,6 +28,7 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const GROUP_FILE = path.join(DATA_DIR, 'groups.json');
 const NOTES_FILE = path.join(DATA_DIR, 'notes.json');
 const WARNS_FILE = path.join(DATA_DIR, 'warns.json');
+const BANS_FILE = path.join(DATA_DIR, 'bans.json');
 
 const pendingChoices = new Map();
 
@@ -109,6 +110,25 @@ function getNotes() { return readJson(NOTES_FILE, {}); }
 function saveNotes(n) { writeJson(NOTES_FILE, n); }
 function getWarns() { return readJson(WARNS_FILE, {}); }
 function saveWarns(w) { writeJson(WARNS_FILE, w); }
+
+function getBans() {
+    const b = readJson(BANS_FILE, { contacts: [], groups: {} });
+    if (!Array.isArray(b.contacts)) b.contacts = [];
+    if (!b.groups || typeof b.groups !== 'object') b.groups = {};
+    return b;
+}
+function saveBans(b) { writeJson(BANS_FILE, b); }
+
+function isContactBanned(number) {
+    const clean = normalizeNumber(number);
+    const b = getBans();
+    return b.contacts.map(normalizeNumber).includes(clean);
+}
+
+function getGroupBans(groupJid) {
+    const b = getBans();
+    return (b.groups[groupJid] || []).map(normalizeNumber);
+}
 
 function getPrefix() {
     const s = getSettings();
@@ -287,6 +307,9 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 senderNumber === mainOwner ||
                 isWhitelisted(senderNumber);
 
+            // Bancontact blacklist: ignore banned users unless owner
+            if (!isOwner && isContactBanned(senderNumber)) continue;
+
             const text =
                 msg.message.conversation ||
                 msg.message.extendedTextMessage?.text ||
@@ -295,7 +318,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 msg.message.documentMessage?.caption ||
                 '';
 
-            // Handle pending "1 = code / 2 = file" choice (works for any user)
             if (pendingChoices.has(from)) {
                 const pending = pendingChoices.get(from);
                 pendingChoices.delete(from);
@@ -308,7 +330,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 continue;
             }
 
-            // Group anti-features
             if (isGroup && !isOwner) {
                 const gcfg = getGroupCfg(from);
 
@@ -337,21 +358,17 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 }
             }
 
-            // Self-chat: allow prefix commands, ignore normal chatter
             if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
 
-            // Natural language handling (no prefix)
             if (!text.startsWith(PREFIX)) {
                 if (!isGroup && !msg.key.fromMe) {
                     const { handleNaturalTask } = require('./commands/ai');
 
-                    // When chatbot mode is ON, act like a chat bot for everyone
                     if (settings.chatbot) {
                         await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG });
                         continue;
                     }
 
-                    // When OFF, only reply to direct questions, ignore "Okay"/"Sorry"
                     if (isQuestion(text)) {
                         await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG, questionOnly: true });
                         continue;
@@ -360,7 +377,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 continue;
             }
 
-            // Prefix commands
             const args = text.slice(PREFIX.length).trim().split(/ +/);
             const cmdName = args.shift().toLowerCase();
             if (!cmdName) continue;
@@ -418,6 +434,8 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 getGroupCfg, setGroupCfg,
                 getNotes, saveNotes,
                 getWarns, saveWarns,
+                getBans, saveBans,
+                isContactBanned, getGroupBans,
                 isWhitelisted, getImagePayload,
                 isOwner,
                 pendingChoices
@@ -440,9 +458,26 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const gcfg = getGroupCfg(id);
             let meta;
             try { meta = await sock.groupMetadata(id); } catch (e) { return; }
+
+            const bannedList = getGroupBans(id);
+            const botJid = (sock.user?.id || '').replace(/:\d+/, '') + '@s.whatsapp.net';
+            const botIsAdmin = await getGroupParticipantRole(sock, id, botJid);
+
             for (const p of participants) {
                 const jid = typeof p === 'string' ? p : p.id;
                 const num = normalizeNumber(jid);
+
+                // Auto-kick banned users if re-added
+                if (action === 'add' && bannedList.includes(num)) {
+                    if (botIsAdmin) {
+                        try {
+                            await sock.groupParticipantsUpdate(id, [jid], 'remove');
+                            await sock.sendMessage(id, { text: `⛔ @${num} is banned from this group and was removed.`, mentions: [jid] });
+                        } catch (e) {}
+                    }
+                    continue;
+                }
+
                 if (action === 'add' && gcfg.welcome) {
                     const caption = (gcfg.welcomeText || 'Welcome @user to @group!').replace('@user', `@${num}`).replace('@group', meta.subject || '');
                     await sock.sendMessage(id, { text: caption, mentions: [jid] });
@@ -497,6 +532,10 @@ module.exports = {
     saveSettings,
     getGroupCfg,
     setGroupCfg,
+    getBans,
+    saveBans,
+    isContactBanned,
+    getGroupBans,
     getPrefix,
     normalizeNumber
 };
