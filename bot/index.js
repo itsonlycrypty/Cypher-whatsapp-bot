@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '2.3.3',
+    VERSION: '3.0.0',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -49,10 +49,7 @@ function writeJson(file, data) {
 }
 
 function normalizeNumber(input) {
-    return String(input || '')
-        .split('@')[0]
-        .split(':')[0]
-        .replace(/\D/g, '');
+    return String(input || '').split('@')[0].split(':')[0].replace(/\D/g, '');
 }
 
 function getSettings() {
@@ -121,13 +118,11 @@ function saveBans(b) { writeJson(BANS_FILE, b); }
 
 function isContactBanned(number) {
     const clean = normalizeNumber(number);
-    const b = getBans();
-    return b.contacts.map(normalizeNumber).includes(clean);
+    return getBans().contacts.map(normalizeNumber).includes(clean);
 }
 
 function getGroupBans(groupJid) {
-    const b = getBans();
-    return (b.groups[groupJid] || []).map(normalizeNumber);
+    return (getBans().groups[groupJid] || []).map(normalizeNumber);
 }
 
 function getPrefix() {
@@ -169,7 +164,7 @@ function isQuestion(text) {
     if (/^(hi|hello|hey|yo|ok|okay|sorry|thanks|thank you|good morning|good night|yes|no|yeah|nah|done|cool|alright|fine|ok boss)\b/i.test(t) && !t.includes('?')) {
         return false;
     }
-    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|build|make|code|help|cypher)\b/i.test(t);
+    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|build|make|code|help|cypher|temivzn|portfolio|clone|build)\b/i.test(t);
 }
 
 async function getGroupParticipantRole(sock, jid, userJid) {
@@ -209,38 +204,6 @@ async function sendMultipleReactions(sock, jid, key, count, emojis) {
     }
 }
 
-async function deliverCodeChoice(sock, msg, from, pending, choiceText) {
-    const { code, fileName, mimetype } = pending;
-    const wantsFile = /^(2|file|document|attachment|download)\b/i.test(choiceText.trim());
-
-    if (wantsFile) {
-        await sock.sendMessage(from, {
-            document: Buffer.from(code, 'utf8'),
-            fileName,
-            mimetype: mimetype || 'text/plain',
-            caption: `📄 Generated file: ${fileName}`
-        }, { quoted: msg });
-        return;
-    }
-
-    const maxLen = 3000;
-    if (code.length <= maxLen) {
-        await sock.sendMessage(from, {
-            text: `💻 *Generated Code* (${fileName})\n\n${code}`
-        }, { quoted: msg });
-    } else {
-        const parts = [];
-        for (let i = 0; i < code.length; i += maxLen) {
-            parts.push(code.slice(i, i + maxLen));
-        }
-        for (let i = 0; i < parts.length; i++) {
-            await sock.sendMessage(from, {
-                text: `💻 *Generated Code* (${fileName}) — Part ${i + 1}/${parts.length}\n\n${parts[i]}`
-            }, { quoted: msg });
-        }
-    }
-}
-
 const autoBioIntervals = new Map();
 
 function startAutoBio(sock, botId) {
@@ -250,7 +213,7 @@ function startAutoBio(sock, botId) {
         if (!s.autobio) return;
         try {
             const up = Math.floor((Date.now() - BOT_CONFIG.START_TIME) / 1000);
-            const bio = s.autoBioText || `⚡ CYPHER v2 | Online 24/7 | ${up}s`;
+            const bio = s.autoBioText || `⚡ CYPHER v3 | Online 24/7 | ${up}s`;
             await sock.updateProfileStatus(bio.slice(0, 120));
         } catch (e) {}
     }, 60000);
@@ -269,6 +232,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
 
         const slotPhone = normalizeNumber(phone || sock.user?.id || '');
         const mainOwner = normalizeNumber(BOT_CONFIG.OWNER_NUMBER);
+        const botNumber = normalizeNumber(sock.user?.id || slotPhone || mainOwner);
 
         for (const msg of messages) {
             if (!msg.message) continue;
@@ -307,10 +271,17 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 senderNumber === mainOwner ||
                 isWhitelisted(senderNumber);
 
-            // Bancontact blacklist: ignore banned users unless owner
+            // Bancontact blacklist
             if (!isOwner && isContactBanned(senderNumber)) continue;
 
-            const text =
+            const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+            const quotedParticipant = msg.message?.extendedTextMessage?.contextInfo?.participant;
+            const isMentioningBot =
+                mentioned.some((j) => normalizeNumber(j) === botNumber) ||
+                (quotedParticipant && normalizeNumber(quotedParticipant) === botNumber) ||
+                (msg.message?.extendedTextMessage?.text || '').includes(`@${botNumber}`);
+
+            const rawText =
                 msg.message.conversation ||
                 msg.message.extendedTextMessage?.text ||
                 msg.message.imageMessage?.caption ||
@@ -318,18 +289,9 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 msg.message.documentMessage?.caption ||
                 '';
 
-            if (pendingChoices.has(from)) {
-                const pending = pendingChoices.get(from);
-                pendingChoices.delete(from);
+            const text = rawText.replace(new RegExp(`@${botNumber}\\b`, 'g'), '').trim();
 
-                if (/^(1|code|text|chat|2|file|document|attachment|download)\b/i.test(text.trim())) {
-                    await deliverCodeChoice(sock, msg, from, pending, text.trim());
-                } else {
-                    await sock.sendMessage(from, { text: 'Choice cancelled. Send the request again when ready.' }, { quoted: msg });
-                }
-                continue;
-            }
-
+            // Group anti-features
             if (isGroup && !isOwner) {
                 const gcfg = getGroupCfg(from);
 
@@ -358,25 +320,32 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 }
             }
 
+            // Self-chat: allow prefix commands, ignore normal chatter
             if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
 
+            // ===== CHATBOT / AGENT TRIGGER (NO PREFIX) =====
             if (!text.startsWith(PREFIX)) {
-                if (!isGroup && !msg.key.fromMe) {
-                    const { handleNaturalTask } = require('./commands/ai');
+                const { handleNaturalTask } = require('./commands/ai');
 
-                    if (settings.chatbot) {
+                // In groups: trigger when tagged/mentioned or replying to bot (if chatbot mode is ON)
+                if (isGroup) {
+                    if (settings.chatbot && isMentioningBot) {
                         await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG });
-                        continue;
                     }
+                    continue;
+                }
 
-                    if (isQuestion(text)) {
-                        await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG, questionOnly: true });
-                        continue;
+                // In DMs: trigger if chatbot mode ON, or if replying/asking a question/portfolio/website request
+                if (!msg.key.fromMe) {
+                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect)\b/i.test(text);
+                    if (settings.chatbot || isQuestion(text) || isBuildIntent || isMentioningBot) {
+                        await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG });
                     }
                 }
                 continue;
             }
 
+            // ===== PREFIX COMMANDS =====
             const args = text.slice(PREFIX.length).trim().split(/ +/);
             const cmdName = args.shift().toLowerCase();
             if (!cmdName) continue;
@@ -467,7 +436,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 const jid = typeof p === 'string' ? p : p.id;
                 const num = normalizeNumber(jid);
 
-                // Auto-kick banned users if re-added
                 if (action === 'add' && bannedList.includes(num)) {
                     if (botIsAdmin) {
                         try {
