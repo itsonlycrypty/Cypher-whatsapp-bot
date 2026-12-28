@@ -12,6 +12,19 @@ function extractEmojis(str) {
     return matches ? [...new Set(matches)] : [];
 }
 
+function normalizeNum(input) {
+    return String(input || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+}
+
+function resolveTarget({ msg, args }) {
+    const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+    if (mentioned.length) return normalizeNum(mentioned[0]);
+    const quotedParticipant = msg.message?.extendedTextMessage?.contextInfo?.participant;
+    if (quotedParticipant) return normalizeNum(quotedParticipant);
+    const argNum = (args.find((a) => /\d{7,}/.test(a)) || '').replace(/\D/g, '');
+    return argNum || '';
+}
+
 function fetchJson(url) {
     return new Promise((resolve, reject) => {
         const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'CYPHER-Bot/2.0' } }, (res) => {
@@ -292,18 +305,21 @@ Examples:
             await sock.sendMessage(from, { text: `AUTORECORDING : ${s.autorecording ? 'ON' : 'OFF'}` }, { quoted: msg });
         }
     },
+    // ================= SPAM (WORKS IN GROUPS + DMS, OWNER ONLY) =================
     {
         name: 'spam',
         aliases: ['spamtext'],
         category: 'TOOLS',
         ownerOnly: true,
-        description: 'Spam text repeatedly. Use at your own risk.',
+        destructive: true,
+        description: 'Spam text in the current group or DM. Use at your own risk.',
         usage: '<count> <text>',
         async execute({ sock, msg, from, args }) {
             const count = Math.min(50, Math.max(1, Number(args[0]) || 0));
             const text = args.slice(1).join(' ').trim();
             if (!count || !text) return sock.sendMessage(from, { text: '⚠️ Usage: .spam 5 Hello (max 50)' }, { quoted: msg });
-            await sock.sendMessage(from, { text: `⚠️ Spamming ${count} messages... Use at your own risk.` }, { quoted: msg });
+            const where = from.endsWith('@g.us') ? 'THIS GROUP' : 'this chat';
+            await sock.sendMessage(from, { text: `⚠️ Spamming ${count} text messages into ${where}... Use at your own risk.` }, { quoted: msg });
             for (let i = 0; i < count; i++) {
                 try { await sock.sendMessage(from, { text }); } catch (e) {}
                 await sleep(300);
@@ -315,7 +331,8 @@ Examples:
         aliases: ['spamcontact'],
         category: 'TOOLS',
         ownerOnly: true,
-        description: 'Spam contact cards. Use at your own risk.',
+        destructive: true,
+        description: 'Spam contact cards in the current group or DM. Use at your own risk.',
         usage: '<count> <name> <number>',
         async execute({ sock, msg, from, args }) {
             const count = Math.min(30, Math.max(1, Number(args[0]) || 0));
@@ -331,7 +348,8 @@ Examples:
             }
             if (!num) return sock.sendMessage(from, { text: '⚠️ Provide a number.' }, { quoted: msg });
 
-            await sock.sendMessage(from, { text: `⚠️ Spamming ${count} contact cards... Use at your own risk.` }, { quoted: msg });
+            const where = from.endsWith('@g.us') ? 'THIS GROUP' : 'this chat';
+            await sock.sendMessage(from, { text: `⚠️ Spamming ${count} contact cards into ${where}... Use at your own risk.` }, { quoted: msg });
             const vcard = `BEGIN:VCARD\nVERSION:3.0\nFN:${name}\nTEL;TYPE=CELL:+${num}\nEND:VCARD`;
             for (let i = 0; i < count; i++) {
                 try {
@@ -339,6 +357,116 @@ Examples:
                 } catch (e) {}
                 await sleep(300);
             }
+        }
+    },
+    // ================= BANGROUP / BANCONTACT (OWNER ONLY, USE AT YOUR OWN RISK) =================
+    {
+        name: 'bangroup',
+        aliases: ['banuser', 'kickban', 'gb'],
+        category: 'TOOLS',
+        ownerOnly: true,
+        destructive: true,
+        description: 'Kick & ban a user from the current group so they are auto-kicked if re-added. Use at your own risk.',
+        usage: '@user | reply | <number>',
+        async execute({ sock, msg, from, args, getBans, saveBans, normalizeNumber }) {
+            if (!from.endsWith('@g.us')) {
+                return sock.sendMessage(from, { text: '⚠️ .bangroup can only be used inside a group.' }, { quoted: msg });
+            }
+
+            const targetNum = resolveTarget({ msg, args });
+            if (!targetNum) {
+                return sock.sendMessage(from, { text: '⚠️ Mention a user, reply to their message, or pass a number.\nUsage: .bangroup @user' }, { quoted: msg });
+            }
+
+            const targetJid = `${targetNum}@s.whatsapp.net`;
+            const bans = getBans();
+            if (!Array.isArray(bans.groups[from])) bans.groups[from] = [];
+            if (!bans.groups[from].map(normalizeNumber).includes(targetNum)) {
+                bans.groups[from].push(targetNum);
+            }
+            saveBans(bans);
+
+            try {
+                await sock.groupParticipantsUpdate(from, [targetJid], 'remove');
+                await sock.sendMessage(from, {
+                    text: `⛔ BANNED FROM GROUP\nUser: +${targetNum}\nStatus: Removed & blocked from rejoining (auto-kick if re-added).\n\n⚠️ Use at your own risk.`,
+                    mentions: [targetJid]
+                }, { quoted: msg });
+            } catch (e) {
+                await sock.sendMessage(from, { text: `⚠️ Ban saved, but could not kick: ${e.message}` }, { quoted: msg });
+            }
+        }
+    },
+    {
+        name: 'unbangroup',
+        aliases: ['unbanuser', 'ungb'],
+        category: 'TOOLS',
+        ownerOnly: true,
+        description: 'Remove a user from this group ban list.',
+        usage: '@user | <number>',
+        async execute({ sock, msg, from, args, getBans, saveBans, normalizeNumber }) {
+            if (!from.endsWith('@g.us')) return sock.sendMessage(from, { text: 'Group only.' }, { quoted: msg });
+            const targetNum = resolveTarget({ msg, args });
+            if (!targetNum) return sock.sendMessage(from, { text: 'Mention/reply/number required.' }, { quoted: msg });
+
+            const bans = getBans();
+            const list = (bans.groups[from] || []).map(normalizeNumber);
+            bans.groups[from] = list.filter((n) => n !== targetNum);
+            saveBans(bans);
+
+            await sock.sendMessage(from, { text: `✅ Removed +${targetNum} from this group's ban list.` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'bancontact',
+        aliases: ['ban', 'blockban', 'banusercontact'],
+        category: 'TOOLS',
+        ownerOnly: true,
+        destructive: true,
+        description: 'Block a WhatsApp contact and blacklist them from using the bot. Use at your own risk.',
+        usage: '@user | reply | <number>',
+        async execute({ sock, msg, from, args, getBans, saveBans, normalizeNumber }) {
+            const targetNum = resolveTarget({ msg, args });
+            if (!targetNum) {
+                return sock.sendMessage(from, { text: '⚠️ Mention a user, reply to their message, or pass a number.\nUsage: .bancontact 2348012345678' }, { quoted: msg });
+            }
+
+            const targetJid = `${targetNum}@s.whatsapp.net`;
+            const bans = getBans();
+            if (!bans.contacts.map(normalizeNumber).includes(targetNum)) {
+                bans.contacts.push(targetNum);
+            }
+            saveBans(bans);
+
+            try {
+                await sock.updateBlockStatus(targetJid, 'block');
+            } catch (e) {}
+
+            await sock.sendMessage(from, {
+                text: `⛔ CONTACT BANNED & BLOCKED\nNumber: +${targetNum}\nThe bot will block/ignore this contact.\n\n⚠️ Use at your own risk.`
+            }, { quoted: msg });
+        }
+    },
+    {
+        name: 'unbancontact',
+        aliases: ['unban', 'unblockban'],
+        category: 'TOOLS',
+        ownerOnly: true,
+        description: 'Unblock a contact and remove from bot blacklist.',
+        usage: '@user | <number>',
+        async execute({ sock, msg, from, args, getBans, saveBans, normalizeNumber }) {
+            const targetNum = resolveTarget({ msg, args });
+            if (!targetNum) return sock.sendMessage(from, { text: 'Mention/reply/number required.' }, { quoted: msg });
+
+            const bans = getBans();
+            bans.contacts = (bans.contacts || []).map(normalizeNumber).filter((n) => n !== targetNum);
+            saveBans(bans);
+
+            try {
+                await sock.updateBlockStatus(`${targetNum}@s.whatsapp.net`, 'unblock');
+            } catch (e) {}
+
+            await sock.sendMessage(from, { text: `✅ Unbanned & unblocked +${targetNum}.` }, { quoted: msg });
         }
     },
     {
@@ -475,34 +603,18 @@ Examples:
         usage: '<title>',
         async execute({ sock, msg, from, args }) {
             const query = args.join(' ').trim();
-            if (!query) {
-                return sock.sendMessage(from, { text: '🎬 Usage: .movie Avengers Doomsday' }, { quoted: msg });
-            }
+            if (!query) return sock.sendMessage(from, { text: '🎬 Usage: .movie Avengers Doomsday' }, { quoted: msg });
 
-            // 1. Try iTunes API
             try {
                 const d = await fetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=movie&limit=1`);
                 const m = d?.results?.[0];
                 if (m && m.trackName) {
-                    const year = m.releaseDate ? m.releaseDate.slice(0, 4) : 'Unknown';
-                    const genre = m.primaryGenreName || 'Movie';
-                    const price = m.trackPrice ? `${m.trackPrice} ${m.currency || ''}` : 'N/A';
-                    const url = m.trackViewUrl || '';
                     return sock.sendMessage(from, {
-                        text:
-`🎬 *MOVIE FOUND*
-Title : ${m.trackName}
-Year : ${year}
-Genre : ${genre}
-Price : ${price}
-${url ? `Link : ${url}` : ''}
-
-${(m.longDescription || m.shortDescription || 'No description.').slice(0, 700)}`
+                        text: `🎬 *MOVIE FOUND*\nTitle : ${m.trackName}\nYear : ${m.releaseDate ? m.releaseDate.slice(0, 4) : 'Unknown'}\nGenre : ${m.primaryGenreName || 'Movie'}\n${m.trackViewUrl ? `Link : ${m.trackViewUrl}\n` : ''}\n${(m.longDescription || m.shortDescription || 'No description.').slice(0, 700)}`
                     }, { quoted: msg });
                 }
             } catch (e) {}
 
-            // 2. Try Wikipedia Search + Summary
             try {
                 const search = await fetchJson(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query + ' film')}&format=json&utf8=1&srlimit=1`);
                 const hit = search?.query?.search?.[0];
@@ -510,28 +622,16 @@ ${(m.longDescription || m.shortDescription || 'No description.').slice(0, 700)}`
                     const summary = await fetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title)}`);
                     if (summary && summary.extract) {
                         return sock.sendMessage(from, {
-                            text:
-`🎬 *MOVIE INFO*
-Title : ${summary.title}
-${summary.description ? `Type : ${summary.description}\n` : ''}
-${summary.extract.slice(0, 900)}
-${summary.content_urls?.desktop?.page ? `\nRead more: ${summary.content_urls.desktop.page}` : ''}`
+                            text: `🎬 *MOVIE INFO*\nTitle : ${summary.title}\n${summary.description ? `Type : ${summary.description}\n` : ''}${summary.extract.slice(0, 900)}`
                         }, { quoted: msg });
                     }
                 }
             } catch (e) {}
 
-            // 3. Fallback to Groq AI (handles upcoming/unreleased movies like Avengers: Doomsday)
             try {
                 const { askGroq } = require('./ai');
-                const aiInfo = await askGroq(
-                    `Provide concise details about the movie or series "${query}". Include: title, release date/year, status (upcoming or released), genre, director/creator, main cast, and a 2-3 line plot summary.`,
-                    'You are a movie database assistant. Give accurate, concise movie info.',
-                    350
-                );
-                return sock.sendMessage(from, {
-                    text: `🎬 *MOVIE INFO*\n\n${aiInfo.slice(0, 1500)}`
-                }, { quoted: msg });
+                const aiInfo = await askGroq(`Provide concise details about the movie or series "${query}". Include: title, release date/year, status, genre, director, main cast, and a short plot summary.`, 'You are a movie database assistant.', 350);
+                return sock.sendMessage(from, { text: `🎬 *MOVIE INFO*\n\n${aiInfo.slice(0, 1500)}` }, { quoted: msg });
             } catch (e) {
                 return sock.sendMessage(from, { text: `❌ Movie lookup failed: ${e.message}` }, { quoted: msg });
             }
