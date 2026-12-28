@@ -17,9 +17,8 @@ const FALLBACK_WA_VERSION = [2, 3000, 1042466098];
 const EXTRA_ROOT = path.join(__dirname, '..', '..', 'sessions', 'extra');
 const EXTRA_DB = path.join(__dirname, '..', 'data', 'extra_pairs.json');
 
-// clean = normalized phone number
-const tempPairs = new Map();       // clean -> { sock, dir, timer, openedOnce }
-const persistentPairs = new Map(); // clean -> { sock, dir, openedOnce }
+const tempPairs = new Map();
+const persistentPairs = new Map();
 
 function ensureDirs() {
     if (!fs.existsSync(EXTRA_ROOT)) fs.mkdirSync(EXTRA_ROOT, { recursive: true });
@@ -63,7 +62,6 @@ function cleanupTemp(clean) {
     try { rec.sock.end(undefined); } catch (e) {}
     try { fs.rmSync(rec.dir, { recursive: true, force: true }); } catch (e) {}
     tempPairs.delete(clean);
-    console.log(`[Extra Temp Pair] Removed temp session for +${clean}`);
 }
 
 function cleanupPersistent(clean, removeCreds = false) {
@@ -86,7 +84,7 @@ function cleanupAllTempPairs() {
     for (const clean of Array.from(tempPairs.keys())) cleanupTemp(clean);
 }
 
-async function startExtraSocket({ clean, dir, temporary, currentSock, notifyJid, isReconnect = false }) {
+async function startExtraSocket({ clean, dir, temporary, currentSock, notifyJid }) {
     const { state, saveCreds } = await useMultiFileAuthState(dir);
     const alreadyRegistered = Boolean(state.creds && state.creds.me);
     const version = await getWaVersion();
@@ -103,22 +101,14 @@ async function startExtraSocket({ clean, dir, temporary, currentSock, notifyJid,
 
     sock.ev.on('creds.update', saveCreds);
 
-    const record = {
-        sock,
-        dir,
-        temporary,
-        number: clean,
-        openedOnce: false,
-        timer: null
-    };
-
+    const record = { sock, dir, temporary, number: clean, openedOnce: false, timer: null };
     if (temporary) tempPairs.set(clean, record);
     else persistentPairs.set(clean, record);
 
     let code = null;
     let sentToTarget = false;
+    let sentError = '';
 
-    // Only request pairing code if this session is not already registered
     if (!alreadyRegistered) {
         await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error('QR timeout - WhatsApp did not become ready')), 15000);
@@ -129,40 +119,33 @@ async function startExtraSocket({ clean, dir, temporary, currentSock, notifyJid,
         });
 
         code = await sock.requestPairingCode(clean);
-        console.log(`[Extra Pair ${clean}] Pairing code: ${code}`);
-
         const targetJid = notifyJid || `${clean}@s.whatsapp.net`;
-        if (currentSock) {
-            try {
-                await currentSock.sendMessage(targetJid, {
-                    text:
+        const msgText =
 `🔐 *CYPHER PAIRING CODE*
 
 Number: +${clean}
 Code: *${code}*
 
-Open WhatsApp → Linked Devices → Link with phone number → enter this code.
+Open WhatsApp → Linked Devices → Link with phone number → enter this code immediately.
 
 ${temporary
-    ? '⚠️ Temporary pairing: if the bot goes offline/restarts or disconnects, this session ends.'
-    : '✅ Persistent pairing: reconnects automatically after restarts.'}`
-                });
+    ? '⚠️ Temporary pairing: if bot restarts/offline or disconnects, this session ends.'
+    : '✅ Persistent pairing: reconnects automatically after restarts.'}`;
+
+        if (currentSock) {
+            try {
+                await currentSock.sendMessage(targetJid, { text: msgText });
                 sentToTarget = true;
             } catch (e) {
-                console.log(`[Extra Pair ${clean}] Could not DM target:`, e.message);
+                sentError = e.message;
             }
         }
-    } else {
-        console.log(`[Extra Pair ${clean}] Session already registered, connecting...`);
     }
 
-    // Attach bot command handlers to this extra socket
     try {
         const { attachBotHandlers } = require('../index');
         attachBotHandlers(sock, `extra_${clean}`, 0, clean);
-    } catch (e) {
-        console.error('attachBotHandlers error for extra pair:', e.message);
-    }
+    } catch (e) {}
 
     sock.ev.on('connection.update', async (update) => {
         const { connection, lastDisconnect } = update;
@@ -170,8 +153,6 @@ ${temporary
         if (connection === 'open') {
             record.openedOnce = true;
             if (record.timer) { clearTimeout(record.timer); record.timer = null; }
-            console.log(`[Extra Pair ${clean}] ONLINE (${temporary ? 'TEMP' : 'PERSISTENT'})`);
-
             if (!temporary) {
                 const db = readExtraDB();
                 db.pairs = Array.from(new Set([...(db.pairs || []), clean]));
@@ -179,36 +160,28 @@ ${temporary
             }
         } else if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
-            console.log(`[Extra Pair ${clean}] CLOSED code=${statusCode}`);
-
             if (temporary) {
-                // After entering code WhatsApp closes with 515 restartRequired before first open.
                 if (statusCode === DisconnectReason.restartRequired && !record.openedOnce) {
                     tempPairs.delete(clean);
                     setTimeout(() => {
-                        startExtraSocket({ clean, dir, temporary: true, currentSock: null, isReconnect: true })
-                            .catch(() => cleanupTemp(clean));
+                        startExtraSocket({ clean, dir, temporary: true, currentSock: null }).catch(() => cleanupTemp(clean));
                     }, 1200);
                 } else {
-                    // Any other disconnect ends the temporary session
                     cleanupTemp(clean);
                 }
             } else {
                 if (statusCode === DisconnectReason.loggedOut) {
                     cleanupPersistent(clean, true);
                 } else {
-                    // Persistent: auto-reconnect after short delay
                     setTimeout(() => {
                         if (persistentPairs.has(clean)) return;
-                        startExtraSocket({ clean, dir, temporary: false, currentSock: null, isReconnect: true })
-                            .catch((e) => console.log(`[Extra Pair ${clean}] reconnect failed:`, e.message));
+                        startExtraSocket({ clean, dir, temporary: false, currentSock: null }).catch(() => {});
                     }, 3000);
                 }
             }
         }
     });
 
-    // Pairing timeout for temp (if never linked in 2 minutes)
     if (temporary && !alreadyRegistered) {
         record.timer = setTimeout(() => {
             const r = tempPairs.get(clean);
@@ -216,7 +189,7 @@ ${temporary
         }, 120000);
     }
 
-    return { code, sentToTarget, temporary, number: clean, alreadyRegistered };
+    return { code, sentToTarget, sentError, temporary, number: clean, alreadyRegistered };
 }
 
 async function createExtraPair({ currentSock, number, temporary = true, notifyJid }) {
@@ -226,11 +199,9 @@ async function createExtraPair({ currentSock, number, temporary = true, notifyJi
     if (!clean || clean.length < 10) throw new Error('Valid phone number required');
 
     if (temporary) {
-        const existing = tempPairs.get(clean);
-        if (existing && existing.sock) throw new Error('Temporary pair already active for this number');
+        if (tempPairs.get(clean)?.sock) throw new Error('Temporary pair already active for this number');
     } else {
-        const existing = persistentPairs.get(clean);
-        if (existing && existing.sock) throw new Error('Persistent pair already active for this number');
+        if (persistentPairs.get(clean)?.sock) throw new Error('Persistent pair already active for this number');
     }
 
     const dir = temporary
@@ -239,13 +210,7 @@ async function createExtraPair({ currentSock, number, temporary = true, notifyJi
 
     fs.mkdirSync(dir, { recursive: true });
 
-    return await startExtraSocket({
-        clean,
-        dir,
-        temporary,
-        currentSock,
-        notifyJid
-    });
+    return await startExtraSocket({ clean, dir, temporary, currentSock, notifyJid });
 }
 
 async function loadAllPersistentPairs() {
@@ -257,10 +222,8 @@ async function loadAllPersistentPairs() {
         if (!fs.existsSync(credsPath)) continue;
         if (persistentPairs.has(clean)) continue;
         try {
-            await startExtraSocket({ clean, dir, temporary: false, currentSock: null, isReconnect: true });
-        } catch (e) {
-            console.log(`[Extra Pair] Load failed for +${clean}:`, e.message);
-        }
+            await startExtraSocket({ clean, dir, temporary: false, currentSock: null });
+        } catch (e) {}
     }
 }
 
