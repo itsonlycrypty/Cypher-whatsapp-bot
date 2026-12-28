@@ -96,7 +96,7 @@ ${sections}
         description: 'Temporarily pair another WhatsApp number. Ends on disconnect or bot restart.',
         usage: '<number>',
         async execute({ sock, msg, from, args }) {
-            let number = (args[0] || '').replace(/\D/g, '');
+            let number = args.join('').replace(/\D/g, '');
             if (number.startsWith('0')) number = number.substring(1);
             if (!number || number.length < 10) {
                 return sock.sendMessage(from, { text: 'Usage: .pairtemp 2348012345678' }, { quoted: msg });
@@ -104,12 +104,13 @@ ${sections}
 
             const { createExtraPair } = require('../utils/extraPair');
             try {
+                await sock.sendMessage(from, { text: `⏳ Generating temporary pairing code for +${number}...` }, { quoted: msg });
                 const res = await createExtraPair({ currentSock: sock, number, temporary: true });
                 await sock.sendMessage(from, {
                     text:
 `🔐 TEMP PAIR CODE for +${number}: *${res.code}*
 
-${res.sentToTarget ? `Code also sent to +${number} on WhatsApp.` : 'Could not DM target; share code manually.'}
+${res.sentToTarget ? `✅ Code also sent directly to +${number} on WhatsApp.` : `⚠️ Could not DM target (${res.sentError || 'unknown reason'}). Share code manually.`}
 
 ⚠️ Temporary session: if the bot goes offline/restarts or disconnects, the pairing ends.`
                 }, { quoted: msg });
@@ -123,10 +124,10 @@ ${res.sentToTarget ? `Code also sent to +${number} on WhatsApp.` : 'Could not DM
         aliases: ['pairperm', 'pairuser'],
         category: 'OWNER',
         ownerOnly: true,
-        description: 'Pair another WhatsApp number persistently and send code to that user.',
+        description: 'Pair another WhatsApp number persistently and send code immediately to that user.',
         usage: '<number>',
         async execute({ sock, msg, from, args }) {
-            let number = (args[0] || '').replace(/\D/g, '');
+            let number = args.join('').replace(/\D/g, '');
             if (number.startsWith('0')) number = number.substring(1);
             if (!number || number.length < 10) {
                 return sock.sendMessage(from, { text: 'Usage: .pair 2348012345678' }, { quoted: msg });
@@ -134,12 +135,13 @@ ${res.sentToTarget ? `Code also sent to +${number} on WhatsApp.` : 'Could not DM
 
             const { createExtraPair } = require('../utils/extraPair');
             try {
+                await sock.sendMessage(from, { text: `⏳ Generating pairing code for +${number}...` }, { quoted: msg });
                 const res = await createExtraPair({ currentSock: sock, number, temporary: false });
                 await sock.sendMessage(from, {
                     text:
 `🔐 PAIR CODE for +${number}: *${res.code || 'ALREADY REGISTERED'}*
 
-${res.sentToTarget ? `Code sent to +${number} via WhatsApp.` : ''}
+${res.sentToTarget ? `✅ Code sent immediately to +${number} on WhatsApp.` : `⚠️ Could not DM target (${res.sentError || 'unknown reason'}).`}
 
 ✅ Persistent session: reconnects automatically after bot restarts.`
                 }, { quoted: msg });
@@ -356,7 +358,7 @@ ${res.sentToTarget ? `Code sent to +${number} via WhatsApp.` : ''}
         description: 'Block a WhatsApp contact.',
         usage: '<number>',
         async execute({ sock, msg, from, args }) {
-            const num = (args[0] || '').replace(/\D/g, '');
+            const num = (args.join('') || '').replace(/\D/g, '');
             if (!num) return sock.sendMessage(from, { text: 'Provide a number.' }, { quoted: msg });
             await sock.updateBlockStatus(`${num}@s.whatsapp.net`, 'block');
             await sock.sendMessage(from, { text: `BLOCKED : +${num}` }, { quoted: msg });
@@ -370,7 +372,7 @@ ${res.sentToTarget ? `Code sent to +${number} via WhatsApp.` : ''}
         description: 'Unblock a WhatsApp contact.',
         usage: '<number>',
         async execute({ sock, msg, from, args }) {
-            const num = (args[0] || '').replace(/\D/g, '');
+            const num = (args.join('') || '').replace(/\D/g, '');
             if (!num) return sock.sendMessage(from, { text: 'Provide a number.' }, { quoted: msg });
             await sock.updateBlockStatus(`${num}@s.whatsapp.net`, 'unblock');
             await sock.sendMessage(from, { text: `UNBLOCKED : +${num}` }, { quoted: msg });
@@ -715,7 +717,7 @@ ${res.sentToTarget ? `Code sent to +${number} via WhatsApp.` : ''}
         description: 'Add number to whitelist.',
         usage: '<number>',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
-            const num = (args[0] || '').replace(/\D/g, '');
+            const num = (args.join('') || '').replace(/\D/g, '');
             if (!num) return sock.sendMessage(from, { text: 'Provide a number.' }, { quoted: msg });
             const s = getSettings();
             s.whitelist = Array.from(new Set([...(s.whitelist || []), num]));
@@ -731,7 +733,7 @@ ${res.sentToTarget ? `Code sent to +${number} via WhatsApp.` : ''}
         description: 'Remove number from whitelist.',
         usage: '<number>',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
-            const num = (args[0] || '').replace(/\D/g, '');
+            const num = (args.join('') || '').replace(/\D/g, '');
             const s = getSettings();
             s.whitelist = (s.whitelist || []).filter((x) => x !== num);
             saveSettings(s);
