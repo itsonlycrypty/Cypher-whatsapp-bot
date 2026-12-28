@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '3.0.0',
+    VERSION: '3.0.2',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -117,8 +117,7 @@ function getBans() {
 function saveBans(b) { writeJson(BANS_FILE, b); }
 
 function isContactBanned(number) {
-    const clean = normalizeNumber(number);
-    return getBans().contacts.map(normalizeNumber).includes(clean);
+    return getBans().contacts.map(normalizeNumber).includes(normalizeNumber(number));
 }
 
 function getGroupBans(groupJid) {
@@ -161,10 +160,8 @@ function isQuestion(text) {
     const t = (text || '').trim();
     if (!t) return false;
     if (t.endsWith('?')) return true;
-    if (/^(hi|hello|hey|yo|ok|okay|sorry|thanks|thank you|good morning|good night|yes|no|yeah|nah|done|cool|alright|fine|ok boss)\b/i.test(t) && !t.includes('?')) {
-        return false;
-    }
-    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|build|make|code|help|cypher|temivzn|portfolio|clone|build)\b/i.test(t);
+    if (/^(hi|hello|hey|yo|ok|okay|sorry|thanks|thank you|good morning|good night|yes|no|yeah|nah|done|cool|alright|fine|ok boss)\b/i.test(t) && !t.includes('?')) return false;
+    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|build|make|code|help|cypher|temivzn|portfolio|clone)\b/i.test(t);
 }
 
 async function getGroupParticipantRole(sock, jid, userJid) {
@@ -189,18 +186,29 @@ async function isChannelAdmin(sock, channelJid) {
     return true;
 }
 
-async function sendMultipleReactions(sock, jid, key, count, emojis) {
+// Multi-reaction sender (up to 1000, supports channel server_id)
+async function sendMultipleReactions(sock, jid, msgOrKey, count, emojis) {
     const list = emojis && emojis.length ? emojis : ['⚡'];
     const total = Math.min(1000, Math.max(1, Number(count) || 1));
+    const key = msgOrKey?.key || msgOrKey;
+    const serverId = key?.server_id || msgOrKey?.message?.serverId || msgOrKey?.serverId;
 
     for (let i = 0; i < total; i++) {
         const emoji = list[i % list.length];
         try {
-            await sock.sendMessage(jid, { react: { text: emoji, key } });
+            if (jid.endsWith('@newsletter')) {
+                if (typeof sock.newsletterReactMessage === 'function' && serverId) {
+                    await sock.newsletterReactMessage(jid, serverId, emoji);
+                } else {
+                    await sock.sendMessage(jid, { react: { text: emoji, key } });
+                }
+            } else {
+                await sock.sendMessage(jid, { react: { text: emoji, key } });
+            }
         } catch (e) {
             if (/rate-overlimit/i.test(e.message || '')) break;
         }
-        if (total > 10) await new Promise((r) => setTimeout(r, 30));
+        if (total > 5) await new Promise((r) => setTimeout(r, 25));
     }
 }
 
@@ -218,6 +226,34 @@ function startAutoBio(sock, botId) {
         } catch (e) {}
     }, 60000);
     autoBioIntervals.set(botId, interval);
+}
+
+async function deliverCodeChoice(sock, msg, from, pending, choiceText) {
+    const { code, fileName, mimetype } = pending;
+    const wantsFile = /^(2|file|document|attachment|download)\b/i.test(choiceText.trim());
+
+    if (wantsFile) {
+        await sock.sendMessage(from, {
+            document: Buffer.from(code, 'utf8'),
+            fileName,
+            mimetype: mimetype || 'text/plain',
+            caption: `📄 Generated file: ${fileName}`
+        }, { quoted: msg });
+        return;
+    }
+
+    const maxLen = 3000;
+    if (code.length <= maxLen) {
+        await sock.sendMessage(from, { text: `💻 *Generated Code* (${fileName})\n\n${code}` }, { quoted: msg });
+    } else {
+        const parts = [];
+        for (let i = 0; i < code.length; i += maxLen) parts.push(code.slice(i, i + maxLen));
+        for (let i = 0; i < parts.length; i++) {
+            await sock.sendMessage(from, {
+                text: `💻 *Generated Code* (${fileName}) — Part ${i + 1}/${parts.length}\n\n${parts[i]}`
+            }, { quoted: msg });
+        }
+    }
 }
 
 function attachBotHandlers(sock, botId, slotNum, phone) {
@@ -247,17 +283,17 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 if (isStatus && settings.statusautoreact) {
                     const count = Math.min(1000, Math.max(1, Number(settings.statusReactCount || 1)));
                     const emojis = settings.statusReactEmojis || ['🔥'];
-                    sendMultipleReactions(sock, 'status@broadcast', msg.key, count, emojis).catch(() => {});
+                    sendMultipleReactions(sock, 'status@broadcast', msg, count, emojis).catch(() => {});
                 } else if (isChannel && settings.channelautoreact) {
                     if (await isChannelAdmin(sock, from)) {
                         const count = Math.min(1000, Math.max(1, Number(settings.channelReactCount || 1)));
                         const emojis = settings.channelReactEmojis || ['💚'];
-                        sendMultipleReactions(sock, from, msg.key, count, emojis).catch(() => {});
+                        sendMultipleReactions(sock, from, msg, count, emojis).catch(() => {});
                     }
                 } else if (!isStatus && !isChannel && settings.autoreact) {
                     const count = Math.min(1000, Math.max(1, Number(settings.autoReactCount || 1)));
                     const emojis = settings.autoReactEmojis || ['⚡'];
-                    sendMultipleReactions(sock, from, msg.key, count, emojis).catch(() => {});
+                    sendMultipleReactions(sock, from, msg, count, emojis).catch(() => {});
                 }
             } catch (e) {}
 
@@ -271,7 +307,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 senderNumber === mainOwner ||
                 isWhitelisted(senderNumber);
 
-            // Bancontact blacklist
             if (!isOwner && isContactBanned(senderNumber)) continue;
 
             const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
@@ -291,7 +326,19 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
 
             const text = rawText.replace(new RegExp(`@${botNumber}\\b`, 'g'), '').trim();
 
-            // Group anti-features
+            // Pending 1=code / 2=file choice
+            if (pendingChoices.has(from)) {
+                const pending = pendingChoices.get(from);
+                pendingChoices.delete(from);
+
+                if (/^(1|code|text|chat|2|file|document|attachment|download)\b/i.test(text.trim())) {
+                    await deliverCodeChoice(sock, msg, from, pending, text.trim());
+                } else {
+                    await sock.sendMessage(from, { text: 'Choice cancelled. Send the request again when ready.' }, { quoted: msg });
+                }
+                continue;
+            }
+
             if (isGroup && !isOwner) {
                 const gcfg = getGroupCfg(from);
 
@@ -323,11 +370,10 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             // Self-chat: allow prefix commands, ignore normal chatter
             if (msg.key.fromMe && !text.startsWith(PREFIX)) continue;
 
-            // ===== CHATBOT / AGENT TRIGGER (NO PREFIX) =====
+            // Natural language agent
             if (!text.startsWith(PREFIX)) {
                 const { handleNaturalTask } = require('./commands/ai');
 
-                // In groups: trigger when tagged/mentioned or replying to bot (if chatbot mode is ON)
                 if (isGroup) {
                     if (settings.chatbot && isMentioningBot) {
                         await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG });
@@ -335,9 +381,8 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                     continue;
                 }
 
-                // In DMs: trigger if chatbot mode ON, or if replying/asking a question/portfolio/website request
                 if (!msg.key.fromMe) {
-                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect)\b/i.test(text);
+                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|searchvid)\b/i.test(text);
                     if (settings.chatbot || isQuestion(text) || isBuildIntent || isMentioningBot) {
                         await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG });
                     }
@@ -345,7 +390,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 continue;
             }
 
-            // ===== PREFIX COMMANDS =====
+            // Prefix commands
             const args = text.slice(PREFIX.length).trim().split(/ +/);
             const cmdName = args.shift().toLowerCase();
             if (!cmdName) continue;
