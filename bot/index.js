@@ -10,13 +10,13 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '3.0.2',
+    VERSION: '3.0.4',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
     PREFIX: '.',
     BOT_IMAGE_URL: './public/bot.jpg',
-    GROQ_API_KEY: process.env.GROQ_API_KEY || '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',
+    GROQ_API_KEY: process.env.GROQ_API_KEY || '',
     GROQ_MODEL: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
     START_TIME: Date.now()
 };
@@ -31,6 +31,11 @@ const WARNS_FILE = path.join(DATA_DIR, 'warns.json');
 const BANS_FILE = path.join(DATA_DIR, 'bans.json');
 
 const pendingChoices = new Map();
+const socketPool = new Map(); // sock -> label
+
+function registerSocket(sock, label = 'bot') {
+    if (sock) socketPool.set(sock, label);
+}
 
 function readJson(file, fallback) {
     try {
@@ -175,40 +180,48 @@ async function getGroupParticipantRole(sock, jid, userJid) {
     }
 }
 
-async function isChannelAdmin(sock, channelJid) {
-    try {
-        if (typeof sock.newsletterMetadata === 'function') {
-            const meta = await sock.newsletterMetadata(channelJid, 'GUESS');
-            const role = meta?.viewer_metadata?.role || meta?.viewerMetadata?.role || meta?.role;
-            if (role) return role === 'ADMIN' || role === 'OWNER';
-        }
-    } catch (e) {}
-    return true;
-}
+// Multi-account reaction sender with channel server_id + per-post lock
+const reactionLocks = new Map();
 
-// Multi-reaction sender (up to 1000, supports channel server_id)
 async function sendMultipleReactions(sock, jid, msgOrKey, count, emojis) {
     const list = emojis && emojis.length ? emojis : ['⚡'];
     const total = Math.min(1000, Math.max(1, Number(count) || 1));
-    const key = msgOrKey?.key || msgOrKey;
-    const serverId = key?.server_id || msgOrKey?.message?.serverId || msgOrKey?.serverId;
+    const msg = msgOrKey;
+    const key = msg?.key || msgOrKey;
+    const serverId = key?.server_id || key?.serverId || msg?.message?.serverId;
 
-    for (let i = 0; i < total; i++) {
-        const emoji = list[i % list.length];
+    const lockKey = `${jid}_${key?.id || 'x'}`;
+    const now = Date.now();
+    if (reactionLocks.has(lockKey) && now - reactionLocks.get(lockKey) < 2500) return;
+    reactionLocks.set(lockKey, now);
+    if (reactionLocks.size > 300) reactionLocks.clear();
+
+    const pool = Array.from(new Set([sock, ...socketPool.keys()].filter((s) => s && s.user)));
+    if (!pool.length) return;
+
+    const reactOnce = async (targetSock, emoji) => {
         try {
             if (jid.endsWith('@newsletter')) {
-                if (typeof sock.newsletterReactMessage === 'function' && serverId) {
-                    await sock.newsletterReactMessage(jid, serverId, emoji);
+                if (typeof targetSock.newsletterReactMessage === 'function' && serverId) {
+                    await targetSock.newsletterReactMessage(jid, serverId, emoji);
                 } else {
-                    await sock.sendMessage(jid, { react: { text: emoji, key } });
+                    await targetSock.sendMessage(jid, { react: { text: emoji, key } });
                 }
             } else {
-                await sock.sendMessage(jid, { react: { text: emoji, key } });
+                await targetSock.sendMessage(jid, { react: { text: emoji, key } });
             }
         } catch (e) {
-            if (/rate-overlimit/i.test(e.message || '')) break;
+            if (/rate-overlimit/i.test(e.message || '')) {
+                await new Promise((r) => setTimeout(r, 1200));
+            }
         }
-        if (total > 5) await new Promise((r) => setTimeout(r, 25));
+    };
+
+    for (let i = 0; i < total; i++) {
+        const targetSock = pool[i % pool.length];
+        const emoji = list[i % list.length];
+        await reactOnce(targetSock, emoji);
+        if (total > 3) await new Promise((r) => setTimeout(r, 40));
     }
 }
 
@@ -258,7 +271,12 @@ async function deliverCodeChoice(sock, msg, from, pending, choiceText) {
 
 function attachBotHandlers(sock, botId, slotNum, phone) {
     const { loadCommands } = require('./commands');
+    registerSocket(sock, botId);
     startAutoBio(sock, botId);
+
+    sock.ev.on('connection.update', ({ connection }) => {
+        if (connection === 'close') socketPool.delete(sock);
+    });
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (type !== 'notify') return;
@@ -285,11 +303,9 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                     const emojis = settings.statusReactEmojis || ['🔥'];
                     sendMultipleReactions(sock, 'status@broadcast', msg, count, emojis).catch(() => {});
                 } else if (isChannel && settings.channelautoreact) {
-                    if (await isChannelAdmin(sock, from)) {
-                        const count = Math.min(1000, Math.max(1, Number(settings.channelReactCount || 1)));
-                        const emojis = settings.channelReactEmojis || ['💚'];
-                        sendMultipleReactions(sock, from, msg, count, emojis).catch(() => {});
-                    }
+                    const count = Math.min(1000, Math.max(1, Number(settings.channelReactCount || 1)));
+                    const emojis = settings.channelReactEmojis || ['💚'];
+                    sendMultipleReactions(sock, from, msg, count, emojis).catch(() => {});
                 } else if (!isStatus && !isChannel && settings.autoreact) {
                     const count = Math.min(1000, Math.max(1, Number(settings.autoReactCount || 1)));
                     const emojis = settings.autoReactEmojis || ['⚡'];
@@ -326,7 +342,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
 
             const text = rawText.replace(new RegExp(`@${botNumber}\\b`, 'g'), '').trim();
 
-            // Pending 1=code / 2=file choice
             if (pendingChoices.has(from)) {
                 const pending = pendingChoices.get(from);
                 pendingChoices.delete(from);
@@ -382,7 +397,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 }
 
                 if (!msg.key.fromMe) {
-                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|searchvid)\b/i.test(text);
+                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|list everything|searchvid)\b/i.test(text);
                     if (settings.chatbot || isQuestion(text) || isBuildIntent || isMentioningBot) {
                         await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG });
                     }
@@ -540,6 +555,8 @@ module.exports = {
     BOT_CONFIG,
     attachBotHandlers,
     startBot,
+    registerSocket,
+    socketPool,
     getImagePayload,
     getSettings,
     saveSettings,
