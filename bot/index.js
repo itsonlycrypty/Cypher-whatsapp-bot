@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '3.0.5',
+    VERSION: '3.1.0',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -31,7 +31,7 @@ const WARNS_FILE = path.join(DATA_DIR, 'warns.json');
 const BANS_FILE = path.join(DATA_DIR, 'bans.json');
 
 const pendingChoices = new Map();
-const socketPool = new Map();
+const socketPool = new Map(); // sock -> label
 
 function registerSocket(sock, label = 'bot') {
     if (sock) socketPool.set(sock, label);
@@ -182,6 +182,7 @@ async function getGroupParticipantRole(sock, jid, userJid) {
     }
 }
 
+// Multi-account reaction sender (supports channels via server_id + custom count up to 1000)
 const reactionLocks = new Map();
 
 async function sendMultipleReactions(sock, jid, msgOrKey, count, emojis) {
@@ -297,7 +298,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const isChannel = from.endsWith('@newsletter');
             const isGroup = from.endsWith('@g.us');
 
-            // Auto-react
+            // Auto-react (custom count + emojis, channel server_id support)
             try {
                 if (isStatus && settings.statusautoreact) {
                     const count = Math.min(1000, Math.max(1, Number(settings.statusReactCount || 1)));
@@ -390,16 +391,18 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             if (msg.key.fromMe && !text.startsWith(PREFIX)) {
                 const lower = text.toLowerCase();
                 if (/\b(reply to anyone|reply anyone|autoreply on|enable autoreply|answer anyone|chatbot on|reply to people|reply them)\b/i.test(lower)) {
-                    settings.chatbot = true;
-                    settings.replyMentions = true;
-                    saveSettings(settings);
+                    const s = getSettings();
+                    s.chatbot = true;
+                    s.replyMentions = true;
+                    saveSettings(s);
                     await sock.sendMessage(from, { text: '✅ Auto-reply enabled: I will now reply to anyone who messages you in DMs or tags/replies to you in groups.' }, { quoted: msg });
                     continue;
                 }
                 if (/\b(stop reply|autoreply off|disable autoreply|chatbot off|stop replying|stop answering)\b/i.test(lower)) {
-                    settings.chatbot = false;
-                    settings.replyMentions = false;
-                    saveSettings(settings);
+                    const s = getSettings();
+                    s.chatbot = false;
+                    s.replyMentions = false;
+                    saveSettings(s);
                     await sock.sendMessage(from, { text: '🛑 Auto-reply disabled. I will only respond to direct questions/commands now.' }, { quoted: msg });
                     continue;
                 }
@@ -413,7 +416,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 if (isGroup) {
                     const shouldReply = (settings.chatbot || settings.replyMentions) && (isMentioningBot || isMentioningOwner || isOwner);
                     if (shouldReply) {
-                        // Sticker reaction sometimes when tagged in group
                         if (Math.random() < 0.25) {
                             await sendStickerReaction(sock, msg, from, senderNumber.slice(-4) || 'cypher').catch(() => {});
                         }
@@ -424,7 +426,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
 
                 // DMs: reply to anyone if chatbot/autoreply ON, or questions/build intents/mentions
                 if (!msg.key.fromMe) {
-                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|list everything|searchvid|sticker)\b/i.test(text);
+                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|list everything|searchvid|sticker|pdf)\b/i.test(text);
                     const shouldReply = settings.chatbot || settings.replyMentions || isQuestion(text) || isBuildIntent || isMentioningBot;
                     if (shouldReply) {
                         if ((settings.chatbot || settings.replyMentions) && Math.random() < 0.3) {
