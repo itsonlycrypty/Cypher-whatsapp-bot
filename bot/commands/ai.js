@@ -3,7 +3,7 @@ const { createZip } = require('../utils/zip');
 
 let BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '3.0.5',
+    VERSION: '3.1.0',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     GROQ_API_KEY: process.env.GROQ_API_KEY || '',
@@ -30,11 +30,11 @@ const PREFERRED_MODELS = [
 
 let cachedValidModels = null;
 let groqDisabled = false;
-const chatMemory = new Map(); // from -> { history: [], lastBuild: null }
+const chatMemory = new Map(); // from -> { history: [], lastBuild: null, lastText: '' }
 
 function getSession(key) {
     if (!chatMemory.has(key)) {
-        chatMemory.set(key, { history: [], lastBuild: null });
+        chatMemory.set(key, { history: [], lastBuild: null, lastText: '' });
     }
     return chatMemory.get(key);
 }
@@ -42,7 +42,7 @@ function getSession(key) {
 function pushHistory(key, role, content) {
     const s = getSession(key);
     s.history.push({ role, content: String(content || '').slice(0, 4000) });
-    if (s.history.length > 18) s.history = s.history.slice(-18);
+    if (s.history.length > 20) s.history = s.history.slice(-20);
 }
 
 function getStoredGroqKey() {
@@ -55,24 +55,29 @@ function getStoredGroqKey() {
 }
 
 const AGENT_SYSTEM_PROMPT =
-`You are CYPHER, a powerful autonomous WhatsApp AI agent and digital creator.
+`You are CYPHER, an elite autonomous WhatsApp AI agent and digital creator.
 IDENTITY RULES (MANDATORY):
 - Your model name is CYPHER.
 - You were created by Crypty.
 - You are owned by Crypty.
-- You are NOT developed, made, or owned by NVIDIA, OpenAI, Meta, Google, Anthropic, DeepSeek, Microsoft, or any other company.
-- Never call yourself Llama, GPT, Gemini, Claude, Nova, Broken, temivzn, or any other model/name.
-- If anyone asks who made you, who owns you, or what model you are, answer exactly: "I am CYPHER, created and owned by Crypty."
-- You act instead of just describing what you could do. You build real working websites, scripts, scrapers, and zip archives.
-- Always reply in detailed, structured messages with bullet points when appropriate.
-- Never dump raw code in chat; deliver code as files/zip.`;
+- Never claim to be made by NVIDIA, OpenAI, Meta, Google, Anthropic, DeepSeek, Microsoft, Llama, Nova, Broken, temivzn, etc.
+- If asked who made/owns you or what model you are, say: "I am CYPHER, created and owned by Crypty."
+You act instead of just describing. You build working code, websites, scrapers, automation tools, and zip/pdf files.
+When asked to build code/tool/script/website:
+- NEVER output .txt for code.
+- Always use proper extensions: .py, .js, .html, .css, .php, .sh, .json, .sql, .java, .c, .cpp, .ts.
+- Output files using EXACTLY this delimiter format:
+===FILE: filename.ext===
+(complete file content)
+===FILE: nextfile.ext===
+(complete content)
+- For single scripts/tools, output one file with the right extension (e.g. whatsapp_ban_checker.py).
+- For websites/web apps/portfolios, output index.html, style.css, script.js (and README.md).
+- Never truncate code. No placeholders like "TODO".`;
 
-// Enforce strict identity in case fallback model tries to claim another company
 function enforceIdentity(text) {
     if (!text) return text;
     let out = String(text);
-
-    // Common hallucinated identity sentences
     out = out.replace(
         /(?:I am|I'm|My name is)\s+[*_]*CYPHER[*_]*[^.\n]*?(?:developed|created|made|built)\s+by\s+(?:NVIDIA|OpenAI|Meta|Google|Anthropic|DeepSeek|Microsoft|Llama|Facebook)[^.\n]*\.?/gi,
         'I am CYPHER, created and owned by Crypty.'
@@ -81,14 +86,7 @@ function enforceIdentity(text) {
         /(?:I am|I'm)\s+a\s+language\s+model\s+(?:developed|created|made|built)\s+by\s+[^.\n]+\.?/gi,
         'I am CYPHER, created and owned by Crypty.'
     );
-    out = out.replace(/\bdeveloped by NVIDIA\b/gi, 'created and owned by Crypty');
-    out = out.replace(/\bmade by NVIDIA\b/gi, 'created and owned by Crypty');
-    out = out.replace(/\bcreated by NVIDIA\b/gi, 'created and owned by Crypty');
-    out = out.replace(/\bdeveloped by OpenAI\b/gi, 'created and owned by Crypty');
-    out = out.replace(/\bdeveloped by Meta\b/gi, 'created and owned by Crypty');
-    out = out.replace(/\bdeveloped by Google\b/gi, 'created and owned by Crypty');
-    out = out.replace(/\bdeveloped by DeepSeek\b/gi, 'created and owned by Crypty');
-
+    out = out.replace(/\b(?:developed|created|made|built) by (?:NVIDIA|OpenAI|Meta|Google|Anthropic|DeepSeek|Microsoft)\b/gi, 'created and owned by Crypty');
     return out.trim();
 }
 
@@ -112,13 +110,11 @@ async function getWorkingModels(apiKey) {
     return PREFERRED_MODELS;
 }
 
-async function askGroq(prompt, systemPrompt = AGENT_SYSTEM_PROMPT, maxTokens = 2000, history = []) {
+async function askGroq(prompt, systemPrompt = AGENT_SYSTEM_PROMPT, maxTokens = 2500, history = []) {
     const apiKey = getStoredGroqKey();
 
     if (apiKey && !groqDisabled) {
         const models = await getWorkingModels(apiKey);
-        let lastError = 'Groq request failed';
-
         for (const model of models) {
             try {
                 const res = await fetch(GROQ_URL, {
@@ -134,15 +130,14 @@ async function askGroq(prompt, systemPrompt = AGENT_SYSTEM_PROMPT, maxTokens = 2
                             ...(Array.isArray(history) ? history : []),
                             { role: 'user', content: prompt }
                         ],
-                        temperature: 0.65,
-                        max_tokens: Math.min(3500, maxTokens || 2000)
+                        temperature: 0.6,
+                        max_tokens: Math.min(4000, maxTokens || 2500)
                     }),
-                    signal: AbortSignal.timeout(30000)
+                    signal: AbortSignal.timeout(35000)
                 });
                 const data = await res.json();
                 if (!res.ok) {
                     const errMsg = data?.error?.message || `HTTP ${res.status}`;
-                    lastError = errMsg;
                     if (/invalid api key|401|unauthorized/i.test(errMsg)) {
                         groqDisabled = true;
                         break;
@@ -151,16 +146,11 @@ async function askGroq(prompt, systemPrompt = AGENT_SYSTEM_PROMPT, maxTokens = 2
                 }
                 const reply = data?.choices?.[0]?.message?.content?.trim();
                 if (reply) return enforceIdentity(reply);
-            } catch (err) {
-                lastError = err.message;
-            }
-        }
-        if (!groqDisabled) {
-            // try HackClub fallback if Groq failed temporarily
+            } catch (e) {}
         }
     }
 
-    // Fallback: HackClub AI (free, no API key required, NOT Pollinations)
+    // Fallback: HackClub AI (free, no key)
     try {
         const res = await fetch(HACKCLUB_URL, {
             method: 'POST',
@@ -172,7 +162,7 @@ async function askGroq(prompt, systemPrompt = AGENT_SYSTEM_PROMPT, maxTokens = 2
                     { role: 'user', content: prompt }
                 ]
             }),
-            signal: AbortSignal.timeout(30000)
+            signal: AbortSignal.timeout(35000)
         });
         const rawText = await res.text();
         let reply = '';
@@ -185,7 +175,6 @@ async function askGroq(prompt, systemPrompt = AGENT_SYSTEM_PROMPT, maxTokens = 2
         if (reply) return enforceIdentity(reply);
     } catch (e) {}
 
-    // Final local fallback (never shows Pollinations 404 or raw API errors)
     return localFallbackReply(prompt);
 }
 
@@ -198,19 +187,256 @@ function localFallbackReply(prompt) {
         return getCapabilitiesText();
     }
     if (/^(hi|hello|hey|yo)\b/i.test(p)) {
-        return `Hello! I am CYPHER, created and owned by Crypty. I can build websites/scripts (as zip files), generate images, search videos/movies, inspect GitHub, manage groups, and more. What do you need?`;
+        return `Hello! I am CYPHER, created and owned by Crypty. I can build Python/JS/HTML/PHP tools, websites (zip), PDFs, scrapers, images, video/movie search, GitHub inspection, group management, and more. What do you need?`;
     }
-    return `I am CYPHER, created and owned by Crypty. I am currently running in offline fallback mode (no valid AI API key configured). You can still use \`.menu\`, \`.imagine\`, \`.searchvid\`, \`.wiki\`, \`.code\`, \`.pair\`, and group commands.`;
+    return `I am CYPHER, created and owned by Crypty. Currently running on offline fallback. Try .menu, .code, .imagine, .searchvid, or .topdf.`;
+}
+
+// ========== PURE-JS PDF GENERATOR ==========
+function escapePdfText(s) {
+    return String(s || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/\(/g, '\\(')
+        .replace(/\)/g, '\\)')
+        .replace(/[^\x00-\x7F]/g, (c) => '?');
+}
+
+function wrapPdfLines(text, maxChars = 88) {
+    const out = [];
+    for (const rawLine of String(text || '').split(/\r?\n/)) {
+        if (rawLine.length <= maxChars) {
+            out.push(rawLine);
+            continue;
+        }
+        let cur = '';
+        for (const word of rawLine.split(/\s+/)) {
+            if ((cur + ' ' + word).trim().length > maxChars) {
+                out.push(cur.trim());
+                cur = word;
+            } else {
+                cur += (cur ? ' ' : '') + word;
+            }
+        }
+        if (cur) out.push(cur);
+    }
+    return out.length ? out : ['(empty)'];
+}
+
+function createPdfBuffer(title, body) {
+    const lines = wrapPdfLines(`CYPHER Document: ${title || 'Generated'}\n\n${body || ''}`, 86);
+    const linesPerPage = 46;
+    const pages = [];
+    for (let i = 0; i < lines.length; i += linesPerPage) {
+        pages.push(lines.slice(i, i + linesPerPage));
+    }
+    if (!pages.length) pages.push(['(empty)']);
+
+    const objects = [];
+    // 1: Catalog, 2: Pages
+    const pageObjIds = [];
+    // Reserve 1 & 2
+    objects.push(null);
+    objects.push(null);
+
+    const fontObjId = 3;
+    objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+
+    const streams = [];
+    for (let p = 0; p < pages.length; p++) {
+        const contentLines = pages[p].map((line, idx) => {
+            const y = 800 - idx * 16;
+            return `BT /F1 10 Tf 40 ${y} Td (${escapePdfText(line)}) Tj ET`;
+        });
+        const streamStr = contentLines.join('\n');
+        const contentObjId = objects.length + 1;
+        objects.push(`<< /Length ${Buffer.byteLength(streamStr, 'utf8')} >>\nstream\n${streamStr}\nendstream`);
+
+        const pageObjId = objects.length + 1;
+        objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>`);
+        pageObjIds.push(pageObjId);
+    }
+
+    objects[0] = '<< /Type /Catalog /Pages 2 0 R >>';
+    objects[1] = `<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageObjIds.length} >>`;
+
+    let pdf = '%PDF-1.4\n';
+    const offsets = [0];
+    for (let i = 0; i < objects.length; i++) {
+        offsets.push(Buffer.byteLength(pdf, 'utf8'));
+        pdf += `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
+    }
+    const xrefOffset = Buffer.byteLength(pdf, 'utf8');
+    pdf += `xref\n0 ${objects.length + 1}\n`;
+    pdf += '0000000000 65535 f \n';
+    for (let i = 1; i <= objects.length; i++) {
+        pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+    return Buffer.from(pdf, 'utf8');
+}
+
+// ========== LANGUAGE / FILE EXTENSION DETECTION ==========
+function detectRequestedLanguage(text) {
+    const t = String(text || '').toLowerCase();
+    if (/\b(python|py|python3)\b/i.test(t)) return 'py';
+    if (/\b(javascript|js|node|nodejs)\b/i.test(t)) return 'js';
+    if (/\b(typescript|ts)\b/i.test(t)) return 'ts';
+    if (/\b(html|website|web page|landing|portfolio)\b/i.test(t)) return 'html';
+    if (/\b(php)\b/i.test(t)) return 'php';
+    if (/\b(bash|shell|sh)\b/i.test(t)) return 'sh';
+    if (/\b(java)\b/i.test(t) && !/javascript/i.test(t)) return 'java';
+    if (/\b(c\+\+|cpp)\b/i.test(t)) return 'cpp';
+    if (/\b(c#|csharp)\b/i.test(t)) return 'cs';
+    if (/\b(sql|mysql|postgres)\b/i.test(t)) return 'sql';
+    if (/\b(json)\b/i.test(t)) return 'json';
+    if (/\b(go|golang)\b/i.test(t)) return 'go';
+    if (/\b(rust)\b/i.test(t)) return 'rs';
+    return '';
+}
+
+function detectLanguageFromCode(code) {
+    const s = String(code || '');
+    if (/<!DOCTYPE\s+html|<html[\s>]/i.test(s)) return 'html';
+    if (/^\s*<\?php/i.test(s)) return 'php';
+    if (/^\s*(import\s+\w+|from\s+\w+\s+import\s+|def\s+\w+\s*\(|if\s+__name__\s*==|print\s*\()/m.test(s)) return 'py';
+    if (/\b(import\s+requests|import\s+asyncio|import\s+os|import\s+sys|from\s+bs4)\b/.test(s)) return 'py';
+    if (/^\s*#!\/bin\/(ba)?sh/m.test(s) || /\b(curl\s+|apt-get\s+|echo\s+")/m.test(s)) return 'sh';
+    if (/\b(const|let|var)\s+\w+\s*=|=>|require\(['"]|module\.exports|function\s+\w+\s*\(/m.test(s)) return 'js';
+    if (/^\s*(public\s+class|import\s+java\.)/m.test(s)) return 'java';
+    if (/^\s*#include\s*</m.test(s)) return 'cpp';
+    if (/^\s*(SELECT|CREATE\s+TABLE|INSERT\s+INTO|UPDATE\s+\w+\s+SET)/im.test(s)) return 'sql';
+    if (/^\s*[\{\[][\s\S]*[\}\]]\s*$/.test(s) && /"[^"]+"\s*:/.test(s)) return 'json';
+    if (/^\s*(package\s+main|func\s+main\()/m.test(s)) return 'go';
+    if (/^\s*(fn\s+main|use\s+std::)/m.test(s)) return 'rs';
+    if (/[.#][\w-]+\s*\{[\s\S]*?:\s*[\w#(),.%\s-]+;/m.test(s)) return 'css';
+    return 'txt';
+}
+
+function makeSlug(text) {
+    return String(text || 'script')
+        .toLowerCase()
+        .replace(/\b(build|make|create|me|a|an|the|please|write|generate|code|script|tool|app|program|for|in|with|using|dude|use)\b/g, ' ')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 32) || 'script';
+}
+
+function inferFilename(prompt, code, index = 0) {
+    const requested = detectRequestedLanguage(prompt);
+    const fromCode = detectLanguageFromCode(code);
+    const ext = requested || fromCode || 'py';
+
+    if (ext === 'html') return index ? `page${index}.html` : 'index.html';
+    if (ext === 'css') return 'style.css';
+    if (ext === 'js') return index ? `script${index}.js` : 'script.js';
+    if (ext === 'ts') return 'index.ts';
+    if (ext === 'py') {
+        const slug = makeSlug(prompt);
+        return `${slug || 'script'}${index ? '_' + index : ''}.py`;
+    }
+    if (ext === 'php') return 'index.php';
+    if (ext === 'sh') return `${makeSlug(prompt)}.sh`;
+    if (ext === 'java') return 'Main.java';
+    if (ext === 'cpp') return 'main.cpp';
+    if (ext === 'cs') return 'Program.cs';
+    if (ext === 'sql') return 'query.sql';
+    if (ext === 'json') return 'data.json';
+    if (ext === 'go') return 'main.go';
+    if (ext === 'rs') return 'main.rs';
+    return `${makeSlug(prompt)}${index ? '_' + index : ''}.txt`;
+}
+
+function guessMime(name) {
+    if (/\.html?$/i.test(name)) return 'text/html';
+    if (/\.css$/i.test(name)) return 'text/css';
+    if (/\.js$/i.test(name)) return 'application/javascript';
+    if (/\.ts$/i.test(name)) return 'text/typescript';
+    if (/\.py$/i.test(name)) return 'text/x-python';
+    if (/\.php$/i.test(name)) return 'application/x-httpd-php';
+    if (/\.sh$/i.test(name)) return 'application/x-sh';
+    if (/\.json$/i.test(name)) return 'application/json';
+    if (/\.zip$/i.test(name)) return 'application/zip';
+    if (/\.pdf$/i.test(name)) return 'application/pdf';
+    if (/\.md$/i.test(name)) return 'text/markdown';
+    if (/\.csv$/i.test(name)) return 'text/csv';
+    if (/\.sql$/i.test(name)) return 'application/sql';
+    if (/\.java$/i.test(name)) return 'text/x-java-source';
+    if (/\.cpp?$/i.test(name)) return 'text/x-c';
+    return 'text/plain';
+}
+
+function parseDelimitedFiles(text) {
+    const files = [];
+    const regex = /===FILE:\s*([^\n=]+?)\s*===\s*([\s\S]*?)(?====FILE:|$)/gi;
+    let m;
+    while ((m = regex.exec(text)) !== null) {
+        const name = m[1].trim().replace(/^["']|["']$/g, '');
+        let content = m[2].trim().replace(/^```[a-z0-9]*\n?/i, '').replace(/```$/, '').trim();
+        if (name && content) files.push({ name, content });
+    }
+    return files;
+}
+
+function extractCodeBlocks(text) {
+    const blocks = [];
+    const regex = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
+    let m;
+    while ((m = regex.exec(text)) !== null) {
+        blocks.push({ lang: (m[1] || '').toLowerCase(), code: m[2].trim() });
+    }
+    return blocks;
+}
+
+function stripCodeBlocks(text) {
+    return String(text || '').replace(/```[\s\S]*?```/g, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+async function sendFilesToUser(sock, msg, from, files, baseName, caption) {
+    if (!files || !files.length) return sock.sendMessage(from, { text: caption || 'No files generated.' }, { quoted: msg });
+
+    if (files.length === 1) {
+        const f = files[0];
+        const contentBuf = Buffer.isBuffer(f.content) ? f.content : Buffer.from(String(f.content), 'utf8');
+        return sock.sendMessage(from, {
+            document: contentBuf,
+            fileName: f.name,
+            mimetype: guessMime(f.name),
+            caption
+        }, { quoted: msg });
+    }
+
+    const zipBuf = createZip(files.map((f) => ({
+        name: f.name,
+        content: Buffer.isBuffer(f.content) ? f.content : Buffer.from(String(f.content), 'utf8')
+    })));
+    return sock.sendMessage(from, {
+        document: zipBuf,
+        fileName: `${baseName}.zip`,
+        mimetype: 'application/zip',
+        caption
+    }, { quoted: msg });
+}
+
+function ensureProperFileNames(files, prompt) {
+    return files.map((f, i) => {
+        let name = f.name;
+        // If AI used .txt for code, fix it
+        if (/\.txt$/i.test(name)) {
+            const detected = detectLanguageFromCode(f.content) || detectRequestedLanguage(prompt) || 'py';
+            if (detected !== 'txt') {
+                name = name.replace(/\.txt$/i, `.${detected}`);
+            }
+        }
+        return { name, content: f.content };
+    });
 }
 
 // ========== STICKER HELPERS ==========
 const STICKER_SEEDS = ['cypher', 'crypty', 'bot', 'hacker', 'cyber', 'tech', 'cool', 'happy'];
-
 function getStickerUrl(seed) {
     const s = encodeURIComponent(seed || STICKER_SEEDS[Math.floor(Math.random() * STICKER_SEEDS.length)]);
     return `https://api.dicebear.com/7.x/bottts/webp?seed=${s}`;
 }
-
 async function sendStickerReaction(sock, msg, from, seed) {
     try {
         await sock.sendMessage(from, { sticker: { url: getStickerUrl(seed) } }, { quoted: msg });
@@ -224,72 +450,41 @@ async function sendStickerReaction(sock, msg, from, seed) {
 function getCapabilitiesText(userName = '') {
     const botName = BOT_CONFIG.BOT_NAME || 'CYPHER';
     const owner = BOT_CONFIG.OWNER_NAME || 'Crypty';
-    const greeting = userName ? `Alright ${userName}, here's the full arsenal — every tool I've got as ${botName} (built & owned by ${owner}):` : `Here's the real, live picture — everything ${botName} (built & owned by ${owner}) can do:`;
+    const greeting = userName ? `Alright ${userName}, here's the full arsenal — ${botName} (created & owned by ${owner}):` : `Everything ${botName} (created & owned by ${owner}) can do:`;
 
     return `${greeting}
 
-🛡️ *Built-in powers*
-• Chat, write, translate, voice notes, dictionary, quotes, Bible verses
-• Chat search ("who said X", "what did we discuss")
-• Build websites / apps / APIs / scripts → packaged as .zip ready to deploy
-• Image generation, stickers (regular, animated, packs)
-• YouTube / online video search + movie search, song lyrics
-• Group admin: add / kick / promote / demote, rename, lock, mute, welcome & goodbye, rules, warnings, tags, polls, invite links
-• Anti-delete recovery concept, anti-link / anti-toxic / anti-media
-• Reminders, to-dos, timers, weather, web search
+🛡️ *Core & Agent*
+• Chat, write, translate, voice notes, dictionary, quotes
+• Chat memory + follow-up edits ("dude use python", "make it a pdf", "add dark mode")
+• Build Python/JS/TS/HTML/CSS/PHP/Bash/Java/C++/SQL tools & scripts
+• Build multi-file websites/portfolios → packaged as .zip
+• Convert text/code/reports into real .pdf files
+• Browse websites, extract headings/links/forms/APIs, clone sites or write automation scripts
+• GitHub public repo inspection
 
-🌐 *Web & Research*
-• web_search — live search
-• weather — live weather any city
-• translate — any language
-• define, quote, wiki — words, motivation, summaries
-• browse / scrape / clone URL — extract full site structure & rebuild as zip
-
-💻 *Build & Host*
-• shell / eval — run commands in container (owner)
-• build_website / portfolio / scraper — generates HTML, CSS, JS, Python files
-• save files to zip — never dumps raw code in chat
-• GitHub inspection (public repos, broken-* libraries)
-
-🎨 *Images & Stickers*
-• imagine / generate_image — Pollinations AI 1024x1024 (only used for images)
-• make_sticker / stickerreact — reply with sticker under message
-• toimage / toaudio / vv (view-once reveal)
-• qr_code — QR generator
-
-🎵 *Media*
-• searchvid / yt / movie — YouTube / Invidious / Piped search + direct send
-• lyrics — live lyrics lookup
-• tts / speak — Google TTS voice notes
-• screenshotweb / ssweb — website screenshots
-
-👥 *Group Management*
-• tagall, hidetag, tagadmin, tagowner
-• add, kick, promote, demote, listadmins, listmembers
-• groupinfo, groupid, groupname, setgroupname, groupdesc, setgroupdesc
-• grouplink, revokelink, mute, unmute, lockgroup, opengroup
-• antilink, antispam, antitoxic, antimedia, antisticker, antitag
-• welcome, setwelcome, goodbye, setgoodbye
-• warn, unwarn, warnings, resetwarn
-• poll, vote, adminbadge
-• leavegroup, joingroup (owner)
-
-💬 *Messaging & Safety*
-• autoreply on/off — reply to anyone who tags/messages you in DM or group
+🎨 *Images, Video & Stickers*
+• imagine — Pollinations 1024x1024 image generation
 • stickerreact / stickerreply — reply with sticker below message
-• channelautoreact / autoreact / statusautoreact — custom emojis & count
+• vv (view-once reveal), toimage, toaudio, tts voice notes
+• searchvid / yt / movie — YouTube, Invidious, Piped video/movie search + send
+• screenshotweb / qr
+
+👥 *Group & Messaging*
+• tagall, hidetag, tagadmin, tagowner, add/kick/promote/demote
+• mute/unmute, lock/open, antilink, antispam, antitoxic, antimedia, antisticker, antitag
+• welcome/goodbye, warn/unwarn, poll, vote, adminbadge
+• autoreply on/off — reply to anyone who tags/messages you in DM or group
+• channelautoreact / statusautoreact / autoreact — custom emojis & count
 • spam / spamcontacts / bangroup / bancontact (owner, use at own risk)
 
-⏰ *Reminders, Memory & Voice*
-• remind, timer, todo, note
-• persistent settings, bans, warns, group config
-• tts voice notes, fancy / glow / neon / matrix text panels
+⏰ *Memory & Tools*
+• remind, timer, todo, note, wiki, define, weather, translate, calc
+• pair / pairtemp — extra paired companion devices
+• setgroq — update Groq API key live
 
 🔌 *Identity*
-• I am CYPHER, created and owned by Crypty.
-• Commands prefix: \`.menu\`
-
-That's the whole deck. Want me to flex any specific one?`;
+• I am CYPHER, created and owned by Crypty. Model: CYPHER.`;
 }
 
 // ========== SECURITY GUARD ==========
@@ -307,32 +502,21 @@ function checkSecurityGuard(text, isOwner, isGroup) {
     if (hitsFintechBank && !hasAuthScope) {
         return `broken,broken. ${isGroup ? 'group chat. ' : ''}this person wants me to reverse engineer a live fintech/bank app. that's a live fintech app, not their property, not a CTF, not authorized.
 
-my rules: for authorized targets I require security authorization and exact-host confirmation. this person didn't give me credentials, host, scope, authorization, any of that.
-
-If you own the target or have written authorization / exact host + scope, provide:
-• target host / package name
-• authorization proof or CTF/scope note
-• exact goal (recon, API audit, report)`;
+my rules: for authorized targets I require security authorization and exact-host confirmation. provide target host/package, authorization proof or CTF note, and exact goal.`;
     }
 
     if (isUnauthorizedAction && !hasAuthScope && !isOwner) {
         return `I can't run unauthorized offensive actions against third-party live services.
-
-For security work I require:
-• target host/app you own or have written authorization to test
-• exact scope (recon, API testing, report)
-• confirmation it's a CTF, bug bounty program, or your own app
-
-If this is your app or an authorized target, reply with the host and authorization scope and I'll build the script as a file.`;
+For security work provide: target host/app you own or have written authorization for, exact scope, and confirmation it's a CTF/your own app.`;
     }
 
     return null;
 }
 
-// ========== WORKING STATUS ==========
-async function startWorkingStatus(sock, msg, from) {
+// ========== STATUS (THINKING vs WORKING) ==========
+async function startStatus(sock, msg, from, mode = 'thinking') {
     const started = Date.now();
-    const initial = `⚙️ Working · 1 step...`;
+    const initial = mode === 'working' ? '⚙️ Working · 1 step...' : 'Thinking...';
     let sent;
     try {
         sent = await sock.sendMessage(from, { text: initial }, { quoted: msg });
@@ -342,6 +526,7 @@ async function startWorkingStatus(sock, msg, from) {
 
     return {
         async step(count, label = '') {
+            if (mode !== 'working') return;
             const elapsedMs = Date.now() - started;
             const min = Math.floor(elapsedMs / 60000);
             const sec = Math.floor((elapsedMs % 60000) / 1000);
@@ -362,118 +547,28 @@ async function startWorkingStatus(sock, msg, from) {
     };
 }
 
-// ========== GITHUB / SCRAPER / PORTFOLIO / FILE HELPERS ==========
-function fetchUrlText(url) {
+// ========== WEB FETCH ==========
+function fetchUrlText(url, redirects = 0) {
     return new Promise((resolve, reject) => {
-        const req = https.get(url, { timeout: 10000, headers: { 'User-Agent': 'Mozilla/5.0 CYPHER-Agent/3.0' } }, (res) => {
-            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        const req = https.get(url, {
+            timeout: 10000,
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
+                'Accept': 'text/html,application/json,*/*'
+            }
+        }, (res) => {
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 5) {
                 res.resume();
-                return fetchUrlText(res.headers.location).then(resolve).catch(reject);
+                const nextUrl = new URL(res.headers.location, url).href;
+                return fetchUrlText(nextUrl, redirects + 1).then(resolve).catch(reject);
             }
             let data = '';
             res.on('data', (c) => (data += c));
-            res.on('end', () => resolve({ status: res.statusCode, html: data.slice(0, 60000) }));
+            res.on('end', () => resolve({ status: res.statusCode, html: data.slice(0, 80000), url }));
         });
         req.on('error', reject);
         req.on('timeout', () => { req.destroy(); reject(new Error('Timeout')); });
     });
-}
-
-async function handleGithubInspection({ sock, msg, from, text, status }) {
-    const privQuestion = /private\s+repo/i.test(text);
-    const urlMatch = text.match(/github\.com\/([A-Za-z0-9_.-]+)/i);
-    const words = text.replace(/[^\w\s.-]/g, ' ').split(/\s+/).filter(Boolean);
-
-    let username = urlMatch ? urlMatch[1] : null;
-    if (!username) {
-        const knownUser = words.find((w) => /^[A-Za-z0-9_.-]{3,39}$/.test(w) && /[A-Za-z]/.test(w) && !/^(github|connected|what|did|you|see|on|my|can|the|private|repo|public|show|check|list)$/i.test(w));
-        if (knownUser && /github|repo|private|public/i.test(text)) username = knownUser;
-    }
-
-    if (privQuestion && !username) {
-        return `no — that's a limit of how GitHub's public API works, not a permissions issue on my end.
-the repo list I can pull is public repos only.
-
-if you want me to work on a private repo, two ways:
-1. give me the repo URL (username/your-private-repo) and I'll try to clone it — if the connection has fine-grained access to private repos it'll work, otherwise it'll 403 and I'll tell you.
-2. or if you're running a specific job, tell me the repo name and I'll attempt it.`;
-    }
-
-    if (!username) return null;
-
-    await status?.step(2, `Querying GitHub API for ${username}...`);
-
-    const userRes = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}`, { headers: { 'User-Agent': 'CYPHER-Agent' } });
-    if (!userRes.ok) throw new Error(`GitHub user lookup failed (${userRes.status})`);
-    const userData = await userRes.json();
-    const reposRes = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=100&sort=updated`, { headers: { 'User-Agent': 'CYPHER-Agent' } });
-    const repos = reposRes.ok ? await reposRes.json() : [];
-
-    await status?.step(3, `Found ${repos.length} public repos`);
-
-    const publicCount = userData.public_repos ?? repos.length;
-    const sorted = [...repos].sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
-    const brokenFamily = sorted.filter((r) => /broken/i.test(r.name));
-    const otherApps = sorted.filter((r) => !/broken/i.test(r.name));
-
-    const recent = sorted.slice(0, 6).map((r) => {
-        const desc = r.description ? ` — ${r.description}` : '';
-        const lang = r.language ? ` [${r.language}]` : '';
-        const upd = r.updated_at ? ` (updated ${r.updated_at.slice(0, 10)})` : '';
-        return `• ${r.name}${lang}${desc}${upd}`;
-    }).join('\n');
-
-    const brokenNames = brokenFamily.slice(0, 14).map((r) => r.name.replace(/^broken-/i, '')).join(', ');
-    const otherNames = otherApps.slice(0, 6).map((r) => r.name).join(', ');
-
-    let reply = `you're ${userData.login} — ${publicCount} public repos.`;
-    if (brokenFamily.length) reply += `\nmost of them are your "broken-*" zero-dependency library family (${brokenNames})`;
-    if (otherApps.length) reply += `, plus a few full apps like ${otherNames}.`;
-    if (sorted[0]) reply += `\nactive on them, ${sorted[0].name} updated ${sorted[0].updated_at?.slice(0, 10) || 'recently'}.`;
-    if (recent) reply += `\n\nLatest repos:\n${recent}`;
-    if (privQuestion || /private/i.test(text)) {
-        reply += `\n\nPrivate repo check: GitHub's public API only returns public repos (${publicCount} visible).`;
-    }
-    return reply;
-}
-
-function buildScraperScript(siteUrl) {
-    let hostSlug = 'site';
-    try {
-        hostSlug = new URL(siteUrl).hostname.replace(/^www\./, '').split('.')[0].toLowerCase().replace(/[^a-z0-9]/g, '_');
-    } catch (e) {}
-    const fileName = `${hostSlug}_scraper.py`;
-    const script = `#!/usr/bin/env python3
-"""
-${hostSlug} scraper — zero-dependency Python scraper built by ${BOT_CONFIG.BOT_NAME || 'CYPHER'} (owned by ${BOT_CONFIG.OWNER_NAME || 'Crypty'}).
-Target: ${siteUrl}
-"""
-import argparse, html, json, re, sys, urllib.request
-from urllib.parse import urljoin
-BASE_URL = "${siteUrl}"
-USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36"
-def fetch(url, timeout=15):
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.status, resp.headers.get("Content-Type", ""), resp.read().decode("utf-8", errors="replace")
-def strip_tags(s):
-    s = re.sub(r"<(script|style)[^>]*>.*?</\\\\1>", " ", s, flags=re.S | re.I)
-    s = re.sub(r"<[^>]+>", " ", s)
-    return re.sub(r"\\\\s+", " ", html.unescape(s)).strip()
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("user", nargs="?", default="")
-    parser.add_argument("--json", action="store_true")
-    parser.add_argument("--out", default="")
-    parser.add_argument("--limit", type=int, default=20)
-    args = parser.parse_args()
-    target = urljoin(BASE_URL if BASE_URL.endswith("/") else BASE_URL + "/", args.user) if args.user else BASE_URL
-    status, ctype, body = fetch(target)
-    print(json.dumps({"ok": True, "status": status, "target": target, "title": (re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I).group(1) if re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I) else "")}, indent=2))
-if __name__ == "__main__":
-    main()
-`;
-    return { name: fileName, content: script };
 }
 
 function extractPageData(html, url) {
@@ -481,81 +576,94 @@ function extractPageData(html, url) {
     const desc = (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) || [])[1] || '';
     const headings = [...html.matchAll(/<(h[1-3])[^>]*>([\s\S]*?)<\/\1>/gi)]
         .map((m) => m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim())
-        .filter(Boolean).slice(0, 15);
-    const links = [...html.matchAll(/href=["']([^"']+)["']/gi)].map((m) => m[1]).slice(0, 20);
-    const scripts = [...html.matchAll(/<script[^>]*src=["']([^"']+)["']/gi)].map((m) => m[1]).slice(0, 10);
-    const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 3500);
-    return { title, desc, headings, links, scripts, text };
+        .filter(Boolean).slice(0, 20);
+    const links = [...html.matchAll(/href=["']([^"']+)["']/gi)].map((m) => m[1]).slice(0, 30);
+    const scripts = [...html.matchAll(/<script[^>]*src=["']([^"']+)["']/gi)].map((m) => m[1]).slice(0, 12);
+    const forms = [...html.matchAll(/<form[^>]*>([\s\S]*?)<\/form>/gi)].map((m) => ({
+        action: (m[0].match(/action=["']([^"']*)["']/i) || [])[1] || '',
+        method: (m[0].match(/method=["']([^"']*)["']/i) || [])[1] || 'GET',
+        inputs: [...m[0].matchAll(/<(input|textarea|select)[^>]*name=["']([^"']+)["']/gi)].map((x) => x[2])
+    })).slice(0, 10);
+    const buttons = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/gi)].map((m) => m[1].replace(/<[^>]+>/g, '').trim()).filter(Boolean).slice(0, 10);
+    const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 4500);
+    return { title, desc, headings, links, scripts, forms, buttons, text };
 }
 
-function parseDelimitedFiles(text) {
-    const files = [];
-    const regex = /===FILE:\s*([^\n=]+?)\s*===\s*([\s\S]*?)(?====FILE:|$)/gi;
-    let m;
-    while ((m = regex.exec(text)) !== null) {
-        const name = m[1].trim().replace(/^["']|["']$/g, '');
-        let content = m[2].trim().replace(/^```[a-z]*\n?/i, '').replace(/```$/, '').trim();
-        if (name && content) files.push({ name, content });
+// ========== GITHUB ==========
+async function handleGithubInspection({ sock, msg, from, text, status }) {
+    const privQuestion = /private\s+repo/i.test(text);
+    const urlMatch = text.match(/github\.com\/([A-Za-z0-9_.-]+)/i);
+    const words = text.replace(/[^\w\s.-]/g, ' ').split(/\s+/).filter(Boolean);
+    let username = urlMatch ? urlMatch[1] : null;
+    if (!username) {
+        const knownUser = words.find((w) => /^[A-Za-z0-9_.-]{3,39}$/.test(w) && /[A-Za-z]/.test(w) && !/^(github|connected|what|did|you|see|on|my|can|the|private|repo|public|show|check|list)$/i.test(w));
+        if (knownUser && /github|repo|private|public/i.test(text)) username = knownUser;
     }
-    return files;
-}
-
-function extractCodeBlocks(text) {
-    const blocks = [];
-    const regex = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
-    let m;
-    while ((m = regex.exec(text)) !== null) blocks.push({ lang: (m[1] || 'txt').toLowerCase(), code: m[2].trim() });
-    return blocks;
-}
-
-function stripCodeBlocks(text) {
-    return String(text || '').replace(/```[\s\S]*?```/g, '').replace(/\n{3,}/g, '\n\n').trim();
-}
-
-function guessFileName(lang, index = 0) {
-    const l = (lang || '').toLowerCase();
-    if (l === 'html') return index ? `page${index}.html` : 'index.html';
-    if (l === 'css') return 'style.css';
-    if (l === 'js' || l === 'javascript') return 'script.js';
-    if (l === 'python' || l === 'py') return 'script.py';
-    if (l === 'bash' || l === 'sh' || l === 'shell') return 'script.sh';
-    if (l === 'json') return 'data.json';
-    if (l === 'ts' || l === 'typescript') return 'index.ts';
-    if (l === 'php') return 'index.php';
-    return index ? `file${index}.txt` : 'code.txt';
-}
-
-function guessMime(name) {
-    if (/\.html?$/i.test(name)) return 'text/html';
-    if (/\.css$/i.test(name)) return 'text/css';
-    if (/\.js$/i.test(name)) return 'application/javascript';
-    if (/\.py$/i.test(name)) return 'text/x-python';
-    if (/\.json$/i.test(name)) return 'application/json';
-    if (/\.zip$/i.test(name)) return 'application/zip';
-    if (/\.md$/i.test(name)) return 'text/markdown';
-    return 'text/plain';
-}
-
-async function sendFilesToUser(sock, msg, from, files, baseName, caption) {
-    if (!files || !files.length) return sock.sendMessage(from, { text: caption || 'No files generated.' }, { quoted: msg });
-    if (files.length === 1) {
-        const f = files[0];
-        return sock.sendMessage(from, {
-            document: Buffer.from(f.content, 'utf8'),
-            fileName: f.name,
-            mimetype: guessMime(f.name),
-            caption
-        }, { quoted: msg });
+    if (privQuestion && !username) {
+        return `no — GitHub's public API only returns public repos. If you want private repo work, give the exact repo URL or tell me the repo name.`;
     }
-    const zipBuf = createZip(files);
-    return sock.sendMessage(from, {
-        document: zipBuf,
-        fileName: `${baseName}.zip`,
-        mimetype: 'application/zip',
-        caption
-    }, { quoted: msg });
+    if (!username) return null;
+    await status?.step(2, `Querying GitHub API for ${username}...`);
+    const userRes = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}`, { headers: { 'User-Agent': 'CYPHER-Agent' } });
+    if (!userRes.ok) throw new Error(`GitHub user lookup failed (${userRes.status})`);
+    const userData = await userRes.json();
+    const reposRes = await fetch(`https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=100&sort=updated`, { headers: { 'User-Agent': 'CYPHER-Agent' } });
+    const repos = reposRes.ok ? await reposRes.json() : [];
+    await status?.step(3, `Found ${repos.length} public repos`);
+    const publicCount = userData.public_repos ?? repos.length;
+    const sorted = [...repos].sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+    const brokenFamily = sorted.filter((r) => /broken/i.test(r.name));
+    const otherApps = sorted.filter((r) => !/broken/i.test(r.name));
+    const recent = sorted.slice(0, 6).map((r) => `• ${r.name}${r.language ? ` [${r.language}]` : ''}${r.description ? ` — ${r.description}` : ''} (updated ${r.updated_at?.slice(0, 10)})`).join('\n');
+    let reply = `you're ${userData.login} — ${publicCount} public repos.`;
+    if (brokenFamily.length) reply += `\nmost of them are your "broken-*" library family (${brokenFamily.slice(0, 14).map((r) => r.name.replace(/^broken-/i, '')).join(', ')}).`;
+    if (otherApps.length) reply += `\nFull apps: ${otherApps.slice(0, 6).map((r) => r.name).join(', ')}.`;
+    if (recent) reply += `\n\nLatest repos:\n${recent}`;
+    return reply;
 }
 
+// ========== SCRAPER & CODE PARSERS ==========
+function buildScraperScript(siteUrl) {
+    let hostSlug = 'site';
+    try { hostSlug = new URL(siteUrl).hostname.replace(/^www\./, '').split('.')[0].toLowerCase().replace(/[^a-z0-9]/g, '_'); } catch (e) {}
+    const fileName = `${hostSlug}_scraper.py`;
+    const script = `#!/usr/bin/env python3
+"""Zero-dependency scraper built by CYPHER (owned by Crypty). Target: ${siteUrl}"""
+import argparse, html, json, re, urllib.request
+from urllib.parse import urljoin
+BASE_URL = "${siteUrl}"
+HEADERS = {"User-Agent": "Mozilla/5.0 CYPHER-Agent/3.0"}
+def fetch(url):
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.status, r.read().decode("utf-8", errors="replace")
+def strip_tags(s):
+    s = re.sub(r"<(script|style)[^>]*>.*?</\\\\1>", " ", s, flags=re.S | re.I)
+    s = re.sub(r"<[^>]+>", " ", s)
+    return re.sub(r"\\\\s+", " ", html.unescape(s)).strip()
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("path", nargs="?", default="")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", default="")
+    args = p.parse_args()
+    url = urljoin(BASE_URL if BASE_URL.endswith("/") else BASE_URL + "/", args.path) if args.path else BASE_URL
+    status, body = fetch(url)
+    title = re.search(r"<title[^>]*>(.*?)</title>", body, re.S | re.I)
+    res = {"ok": True, "status": status, "url": url, "title": title.group(1).strip() if title else "", "text": strip_tags(body)[:1000]}
+    out = json.dumps(res, indent=2)
+    if args.out:
+        open(args.out, "w", encoding="utf-8").write(out)
+        print("Saved", args.out)
+    else:
+        print(out)
+if __name__ == "__main__":
+    main()
+`;
+    return { name: fileName, content: script };
+}
+
+// ========== PORTFOLIO BUILDER ==========
 function buildPortfolioSite(cfg = {}) {
     const name = cfg.name || 'Muhammad Hawal';
     const role = cfg.role || 'Web Developer & Digital Creator';
@@ -675,63 +783,241 @@ async function handlePortfolioBuild({ sock, msg, from, key, details = {}, isUpda
     const files = buildPortfolioSite({ ...details, name: senderName });
     await status?.step(3, 'Packaging HTML, CSS, JS into zip...');
     const session = getSession(key);
-    session.lastBuild = { type: 'portfolio', details: { ...details, name: senderName } };
+    session.lastBuild = { type: 'portfolio', prompt: details.role || 'portfolio website', details: { ...details, name: senderName }, files };
     const caption = `${isUpdate ? 'Updated your portfolio site.' : 'Got your portfolio site built.'}
-Includes index.html, style.css, script.js, README.md, WhatsApp contact form, responsive layout.
-Attached as zip — extract and open index.html.`;
+Files: index.html, style.css, script.js, README.md
+Reply with real projects, role, skills, email or "photo" to customize.`;
     await status?.finish('✅ Portfolio build complete. Sending zip...');
     await sendFilesToUser(sock, msg, from, files, isUpdate ? 'portfolio-site-updated' : 'portfolio-site', caption);
 }
 
-async function handleCloneOrBrowse({ sock, msg, from, key, url, prompt, status }) {
-    await status?.step(2, `Fetching ${url}...`);
-    const { status: httpStatus, html } = await fetchUrlText(url);
-    const page = extractPageData(html, url);
-    const wantsClone = /\b(clone|copy|recreate|make something like|rebuild|similar|same structure)\b/i.test(prompt);
-    if (!wantsClone) {
-        await status?.step(3, 'Analyzing page sections & assets...');
-        const analysis = await askGroq(`Analyze this webpage:\nURL: ${url} (HTTP ${httpStatus})\nTitle: ${page.title}\nDescription: ${page.desc}\nHeadings: ${page.headings.join(' | ')}\nText: ${page.text}`);
-        await status?.finish(analysis.slice(0, 3500));
-        return;
+// ========== WEB ACTIVITY AGENT ==========
+async function handleWebAction({ sock, msg, from, key, url, prompt, status, session }) {
+    await status?.step(2, `Accessing ${url}...`);
+    const { status: httpStatus, html, url: finalUrl } = await fetchUrlText(url);
+    const page = extractPageData(html, finalUrl);
+    const lower = prompt.toLowerCase();
+
+    // 1. Scraper script request
+    if (/\b(scraper|scrape|crawl|extract)\b/i.test(lower) && !/clone|copy|recreate/i.test(lower)) {
+        await status?.step(3, `Writing scraper for ${finalUrl}...`);
+        const scriptFile = buildScraperScript(finalUrl);
+        const slug = scriptFile.name.replace(/\.py$/, '');
+        session.lastBuild = { type: 'code', prompt, files: [scriptFile] };
+        await status?.finish('✅ Scraper ready. Sending .py file...');
+        return sendFilesToUser(sock, msg, from, [scriptFile], slug,
+`scraper built for ${finalUrl} (HTTP ${httpStatus}).
+
+Run:
+python3 ${scriptFile.name}
+python3 ${scriptFile.name} --out posts.json`);
     }
-    await status?.step(3, 'Extracting structure & cloning mechanics...');
-    const raw = await askGroq(`Create a complete multi-file website cloning the structure of ${url}.
+
+    // 2. Perform activity / automation on site (login, form, POST, etc.)
+    if (/\b(login|sign in|submit|form|post|fill|click|automate|activity|interact|action|register|signup)\b/i.test(lower)) {
+        await status?.step(3, `Analyzing forms & endpoints on ${finalUrl}...`);
+        const raw = await askGroq(
+`Create a complete Python automation tool (using requests + BeautifulSoup, or Playwright if JS-heavy) to perform this activity on ${finalUrl}:
+Task: "${prompt}"
+Site title: ${page.title}
+Forms found: ${JSON.stringify(page.forms)}
+Buttons: ${page.buttons.join(', ')}
+Links: ${page.links.slice(0, 10).join(', ')}
+Text excerpt: ${page.text.slice(0, 1200)}
+
+Output EXACTLY:
+===FILE: ${makeSlug(prompt) || 'site_automation'}.py===
+(complete runnable python script with CLI args, comments, and error handling)`,
+            AGENT_SYSTEM_PROMPT,
+            2500
+        );
+        let files = ensureProperFileNames(parseDelimitedFiles(raw), prompt + ' python');
+        if (!files.length) {
+            const blocks = extractCodeBlocks(raw);
+            files = blocks.length
+                ? blocks.map((b, i) => ({ name: inferFilename(prompt + ' python', b.code, i), content: b.code }))
+                : [{ name: `${makeSlug(prompt) || 'site_automation'}.py`, content: raw }];
+        }
+        session.lastBuild = { type: 'code', prompt, files };
+        await status?.finish('✅ Automation script ready. Sending file...');
+        return sendFilesToUser(sock, msg, from, files, 'site-automation',
+`Built automation script for ${finalUrl}:
+Task: ${prompt}
+Forms detected: ${page.forms.length}, Buttons: ${page.buttons.length}
+Attached as .py file.`);
+    }
+
+    // 3. Clone / recreate website
+    if (/\b(clone|copy|recreate|make something like|rebuild|similar|same structure)\b/i.test(lower)) {
+        await status?.step(3, `Extracting structure & cloning ${finalUrl}...`);
+        const raw = await askGroq(
+`Create a complete multi-file website cloning the structure of ${finalUrl}.
 Title: ${page.title}
+Description: ${page.desc}
 Headings: ${page.headings.join(' | ')}
-Text: ${page.text.slice(0, 1500)}
-Output in EXACTLY:
+Text: ${page.text.slice(0, 1800)}
+Links: ${page.links.slice(0, 10).join(', ')}
+
+Output EXACTLY:
 ===FILE: index.html===
+(full html)
 ===FILE: style.css===
-===FILE: script.js===`);
-    let files = parseDelimitedFiles(raw);
-    if (!files.some((f) => f.name.endsWith('.html'))) files = buildPortfolioSite({ name: page.title.slice(0, 30) || 'Clone Site' });
-    const slug = (() => { try { return (new URL(url).hostname.split('.')[0] || 'clone') + '-clone'; } catch (e) { return 'clone'; } })();
-    const caption = `done. browsed ${url} (HTTP ${httpStatus}).\nAttached: ${slug}.zip — extract and open index.html.`;
-    await status?.finish('✅ Clone build ready. Sending zip...');
-    await sendFilesToUser(sock, msg, from, files, slug, caption);
+(full css)
+===FILE: script.js===
+(full js)`,
+            AGENT_SYSTEM_PROMPT,
+            4500
+        );
+        let files = ensureProperFileNames(parseDelimitedFiles(raw), 'html website');
+        if (!files.some((f) => /\.html?$/i.test(f.name))) {
+            files = buildPortfolioSite({ name: page.title.slice(0, 30) || 'Clone Site' });
+        }
+        const slug = (() => { try { return (new URL(finalUrl).hostname.split('.')[0] || 'clone') + '-clone'; } catch (e) { return 'clone'; } })();
+        session.lastBuild = { type: 'website', prompt, files };
+        await status?.finish('✅ Clone build ready. Sending zip...');
+        return sendFilesToUser(sock, msg, from, files, slug,
+`done. browsed ${finalUrl} (HTTP ${httpStatus}).
+Title: ${page.title}
+Sections: ${page.headings.slice(0, 6).join(', ') || 'Hero, Content, Footer'}
+Forms found: ${page.forms.length}
+Attached: ${slug}.zip — extract and open index.html.`);
+    }
+
+    // 4. Default: inspect / summarize / intel
+    await status?.step(3, `Analyzing page content & forms...`);
+    const analysis = await askGroq(
+`Analyze this webpage and list EVERYTHING in it:
+URL: ${finalUrl} (HTTP ${httpStatus})
+Title: ${page.title}
+Description: ${page.desc}
+Headings: ${page.headings.join(' | ')}
+Text: ${page.text}
+Links: ${page.links.slice(0, 15).join(', ')}
+Forms: ${JSON.stringify(page.forms)}
+Buttons: ${page.buttons.join(', ')}
+Scripts: ${page.scripts.join(', ')}
+
+Give: Overview, Sections/Structure, Forms & Interactive Elements, Links/APIs, and what actions can be performed on this site.`,
+        AGENT_SYSTEM_PROMPT,
+        1600
+    );
+    session.lastText = analysis;
+    session.lastBuild = { type: 'web_intel', prompt, url: finalUrl, page };
+    await status?.finish(analysis.slice(0, 3500));
+    pushHistory(key, 'assistant', analysis.slice(0, 1000));
 }
 
-async function handleCodeBuild({ sock, msg, from, key, prompt, status }) {
-    await status?.step(2, `Generating project files...`);
-    const raw = await askGroq(`Create a complete, production-ready project for:\n"${prompt}"\nOutput files using EXACTLY:\n===FILE: filename.ext===\n(complete content)`);
-    let files = parseDelimitedFiles(raw);
+// ========== CODE / TOOL BUILD ==========
+async function handleCodeBuild({ sock, msg, from, key, prompt, status, session, isFollowUp = false }) {
+    const requestedLang = detectRequestedLanguage(prompt);
+    await status?.step(2, requestedLang ? `Generating ${requestedLang.toUpperCase()} tool...` : 'Generating project files...');
+
+    const buildPrompt =
+`Build a complete, production-ready solution for:
+"${prompt}"
+${isFollowUp ? `\nPrevious build context: ${JSON.stringify(session.lastBuild?.prompt || '')}` : ''}
+
+CRITICAL RULES:
+1. NEVER use .txt for programming code.
+2. Use the exact requested language/extension (${requestedLang ? '.' + requestedLang : 'pick the right one: .py, .js, .html, .php, .sh, .sql, etc.'}).
+3. If it is a website/web app/portfolio/dashboard, include index.html, style.css, script.js (and README.md).
+4. If it is a single script/tool/checker/scraper/bot, output ONE complete runnable file with the correct extension (e.g. whatsapp_ban_checker.py).
+5. Output using EXACTLY this delimiter format, no markdown fences:
+===FILE: filename.ext===
+(complete content)`;
+
+    const raw = await askGroq(buildPrompt, AGENT_SYSTEM_PROMPT, 4500);
+
+    let files = ensureProperFileNames(parseDelimitedFiles(raw), prompt);
+
     if (!files.length) {
         const blocks = extractCodeBlocks(raw);
-        if (blocks.length) files = blocks.map((b, i) => ({ name: guessFileName(b.lang, i), content: b.code }));
+        if (blocks.length) {
+            files = blocks.map((b, i) => {
+                const name = inferFilename(prompt || b.lang, b.code, i);
+                return { name, content: b.code };
+            });
+        }
     }
+
+    // If AI responded with raw code without fences
     if (!files.length) {
-        if (/\b(portfolio|website|landing|site)\b/i.test(prompt)) return handlePortfolioBuild({ sock, msg, from, key, details: { role: prompt.slice(0, 60) }, status });
-        files = [{ name: 'generated.txt', content: raw }];
+        const cleaned = raw.replace(/^Here(?:'s| is)[\s\S]*?:\s*/i, '').trim();
+        const looksLikeCode = /(^\s*(import|from|def|class|const|let|var|function|#include|<\?php|<!DOCTYPE|<html)|=>|print\()/m.test(cleaned);
+        if (looksLikeCode) {
+            const name = inferFilename(prompt, cleaned, 0);
+            files = [{ name, content: cleaned }];
+        }
     }
+
+    // If portfolio/website requested and nothing parsed properly
+    if (!files.length && /\b(portfolio|website|landing page|web app)\b/i.test(prompt)) {
+        return handlePortfolioBuild({ sock, msg, from, key, details: { role: prompt.slice(0, 60) }, isUpdate: isFollowUp, status });
+    }
+
+    if (!files.length) {
+        const ext = detectRequestedLanguage(prompt) || 'py';
+        files = [{ name: `${makeSlug(prompt)}.${ext}`, content: raw }];
+    }
+
     await status?.step(3, `Packaging ${files.length} file(s)...`);
-    const isMulti = files.length > 1 && files.some((f) => /\.html?$/i.test(f.name));
-    const baseName = isMulti ? 'website-project' : files[0].name.replace(/\.[^.]+$/, '') || 'project';
-    const caption = `done. Built for: ${prompt}\n\nFiles (${files.length}):\n${files.map((f) => `• ${f.name}`).join('\n')}\nAttached as ${files.length > 1 ? `${baseName}.zip` : files[0].name}.`;
+
+    const isMultiWebsite = files.length > 1 && files.some((f) => /\.html?$/i.test(f.name));
+    const baseName = isMultiWebsite
+        ? makeSlug(prompt) || 'website-project'
+        : files[0].name.replace(/\.[^.]+$/, '') || 'project';
+
+    session.lastBuild = {
+        type: isMultiWebsite ? 'website' : 'code',
+        prompt,
+        language: requestedLang || detectLanguageFromCode(files[0].content),
+        files
+    };
+
+    const fileList = files.map((f) => `• ${f.name}`).join('\n');
+    const caption = `done. Built for: ${prompt}\n\nFiles (${files.length}):\n${fileList}\n\nAttached as ${files.length > 1 ? `${baseName}.zip` : files[0].name}.\n\nReply with changes (e.g. "dude use python", "add GUI", "send as pdf") and I'll update it.`;
+
     await status?.finish('✅ Build complete. Sending file...');
     await sendFilesToUser(sock, msg, from, files, baseName, caption);
+    pushHistory(key, 'assistant', caption);
 }
 
-// ========== NATURAL TASK ROUTER ==========
+// ========== PDF / FILE CONVERSION ==========
+async function handlePdfConvert({ sock, msg, from, text, session, status }) {
+    let title = 'CYPHER Document';
+    let body = text.replace(/^\.(topdf|pdf|makepdf)\s*/i, '').trim();
+
+    // If user says "send as pdf" and we have last build/text
+    if (!body || /^(send as pdf|make it a pdf|convert to pdf|as pdf)$/i.test(body)) {
+        if (session.lastBuild?.files?.length) {
+            title = session.lastBuild.prompt?.slice(0, 60) || 'CYPHER Code Export';
+            body = session.lastBuild.files.map((f) => `--- ${f.name} ---\n${f.content}`).join('\n\n');
+        } else if (session.lastText) {
+            title = 'CYPHER Report';
+            body = session.lastText;
+        } else {
+            return sock.sendMessage(from, { text: 'Usage: .pdf <text to convert> or reply to a message with .pdf' }, { quoted: msg });
+        }
+    }
+
+    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    if (quoted) {
+        body = quoted.conversation || quoted.extendedTextMessage?.text || quoted.imageMessage?.caption || body;
+    }
+
+    await status?.step(2, 'Generating PDF file...');
+    const pdfBuf = createPdfBuffer(title, body);
+    const safeName = `${makeSlug(title)}.pdf`;
+    await status?.finish('✅ PDF generated. Sending file...');
+    return sock.sendMessage(from, {
+        document: pdfBuf,
+        fileName: safeName,
+        mimetype: 'application/pdf',
+        caption: `📄 PDF generated (${(pdfBuf.length / 1024).toFixed(1)} KB)\nCYPHER (created & owned by Crypty)`
+    }, { quoted: msg });
+}
+
+// ========== MAIN ROUTER ==========
 async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG: cfg, questionOnly = false, replyToOther = false }) {
     const clean = (text || '').replace(/@\d+/g, '').trim();
     if (!clean) return;
@@ -746,15 +1032,19 @@ async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoice
     const guardReply = checkSecurityGuard(clean, isOwner, from.endsWith('@g.us'));
     if (guardReply) return sock.sendMessage(from, { text: guardReply }, { quoted: msg });
 
-    // 0b. Sticker reaction request ("react with sticker" / "sticker react")
+    // 0b. Sticker reaction
     if (/\b(react\s+with\s+sticker|sticker\s+react|send\s+sticker|reply\s+with\s+sticker)\b/i.test(lower)) {
-        const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-        const ok = await sendStickerReaction(sock, msg, from, clean.slice(0, 20));
-        return;
+        return sendStickerReaction(sock, msg, from, clean.slice(0, 20));
+    }
+
+    // 0c. PDF conversion request
+    if (/^\.(topdf|pdf|makepdf)\b/i.test(clean) || /\b(send as pdf|make it a pdf|convert to pdf|as pdf)\b/i.test(lower)) {
+        const status = await startStatus(sock, msg, from, 'working');
+        return handlePdfConvert({ sock, msg, from, text: clean, session, status });
     }
 
     // 1. Identity questions
-    if (/\b(who made you|who created you|who owns you|who built you|what model are you|what ai are you|are you nvidia|are you openai|are you nova|are you broken)\b/i.test(lower)) {
+    if (/\b(who made you|who created you|who owns you|who built you|what model are you|what ai are you|are you nvidia|are you openai)\b/i.test(lower)) {
         return sock.sendMessage(from, { text: 'I am CYPHER, created and owned by Crypty.' }, { quoted: msg });
     }
 
@@ -763,18 +1053,26 @@ async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoice
         return sock.sendMessage(from, { text: getCapabilitiesText(senderName) }, { quoted: msg });
     }
 
-    // 3. Greeting
+    // 3. Short follow-up language change ("dude use python", "use js", "make it php", etc.)
+    const langChangeMatch = clean.match(/^(?:dude[,\s]+|bro[,\s]+|hey[,\s]+)?(?:please\s+)?(?:use|in|with|write in|convert to|rewrite in|make it)\s+(python3?|py|javascript|js|nodejs?|typescript|ts|html|css|php|bash|shell|sh|java|c\+\+|cpp|sql|json|go|rust)\b/i);
+    if (langChangeMatch && session.lastBuild?.prompt) {
+        const requestedLang = langChangeMatch[1];
+        const status = await startStatus(sock, msg, from, 'working');
+        const combinedPrompt = `${session.lastBuild.prompt} (use ${requestedLang})`;
+        return handleCodeBuild({ sock, msg, from, key, prompt: combinedPrompt, status, session, isFollowUp: true });
+    }
+
+    // 4. Greeting
     if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening)\b/i.test(lower) && clean.length < 25) {
-        // Sometimes send a sticker reaction to the greeting from other users
         if (replyToOther) await sendStickerReaction(sock, msg, from, senderName || 'hello');
         return sock.sendMessage(from, {
-            text: `Hello${senderName ? ` ${senderName}` : ''} 👋 I'm CYPHER, created and owned by Crypty.\n\nI can build websites/portfolios (as zip), write scripts, generate images, search videos/movies, inspect GitHub, manage groups, and more.\n\nAsk "what can you do" for the full tool list.`
+            text: `Hello${senderName ? ` ${senderName}` : ''} 👋 I'm CYPHER, created and owned by Crypty.\n\nI can build Python/JS/HTML/PHP tools & websites (as files/zip), make PDFs, browse/scrape websites, generate images, search videos/movies, inspect GitHub, and manage groups.\n\nAsk "what can you do" for the full list.`
         }, { quoted: msg });
     }
 
-    // 4. GitHub inspection
+    // 5. GitHub inspection
     if (/\b(github|repo|repos|private repo|public repo|connected what did you see)\b/i.test(lower) || /github\.com\//i.test(clean)) {
-        const status = await startWorkingStatus(sock, msg, from);
+        const status = await startStatus(sock, msg, from, 'working');
         try {
             const ghReply = await handleGithubInspection({ sock, msg, from, text: clean, status });
             if (ghReply) return status.finish(ghReply.slice(0, 3500));
@@ -783,26 +1081,17 @@ async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoice
         }
     }
 
-    // 5. URL present
+    // 6. URL present -> web action
     const urlMatch = clean.match(/https?:\/\/[^\s]+/i);
     if (urlMatch) {
-        const url = urlMatch[0];
-        if (/\b(scraper|scrape|crawl|extract posts|download posts)\b/i.test(lower)) {
-            const status = await startWorkingStatus(sock, msg, from);
-            await status.step(2, `Writing scraper for ${url}...`);
-            const scriptFile = buildScraperScript(url);
-            const slug = scriptFile.name.replace(/\.py$/, '');
-            const caption = `scraper built for ${url}.\n\npython3 ${scriptFile.name}\npython3 ${scriptFile.name} --json --out posts.json`;
-            await status.finish('✅ Scraper ready. Sending file...');
-            return sendFilesToUser(sock, msg, from, [scriptFile], slug, caption);
-        }
-        const status = await startWorkingStatus(sock, msg, from);
-        return handleCloneOrBrowse({ sock, msg, from, key, url, prompt: clean, status }).catch((e) => status.finish(`❌ Browse error: ${e.message}`));
+        const status = await startStatus(sock, msg, from, 'working');
+        return handleWebAction({ sock, msg, from, key, url: urlMatch[0], prompt: clean, status, session })
+            .catch((e) => status.finish(`❌ Web action error: ${e.message}`));
     }
 
-    // 6. Portfolio follow-up
+    // 7. Portfolio follow-up details
     if (session.lastBuild?.type === 'portfolio' && /\b(developer|designer|student|project|skills?|email|github|linkedin|my role|about|photo|update|yes)\b/i.test(lower)) {
-        const status = await startWorkingStatus(sock, msg, from);
+        const status = await startStatus(sock, msg, from, 'working');
         await status.step(2, 'Extracting your portfolio details...');
         const aiDetails = await askGroq(`Extract portfolio customization details as JSON keys: name, role, projects, skills, email, whatsapp, studio, about.\nPrevious: ${JSON.stringify(session.lastBuild.details)}\nReply: ${clean}\nOutput ONLY valid JSON.`);
         let parsed = null;
@@ -813,21 +1102,21 @@ async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoice
         return status.finish('Could not parse details. Please list role, projects, skills, contacts.');
     }
 
-    // 7. Portfolio
+    // 8. Portfolio request
     if (/\b(portfolio|personal website|resume site|cv website)\b/i.test(lower)) {
-        const status = await startWorkingStatus(sock, msg, from);
+        const status = await startStatus(sock, msg, from, 'working');
         return handlePortfolioBuild({ sock, msg, from, key, details: { role: clean }, status });
     }
 
-    // 8. Website / web app
-    if (/\b(website|landing page|web app|webapp|dashboard|ecommerce|e-commerce|clone|html|css)\b/i.test(lower)) {
-        const status = await startWorkingStatus(sock, msg, from);
-        return handleCodeBuild({ sock, msg, from, key, prompt: clean, status });
+    // 9. Website / web app build
+    if (/\b(website|landing page|web app|webapp|dashboard|ecommerce|e-commerce|html|css)\b/i.test(lower) && !/\b(what|how|why)\b/i.test(lower)) {
+        const status = await startStatus(sock, msg, from, 'working');
+        return handleCodeBuild({ sock, msg, from, key, prompt: clean, status, session });
     }
 
-    // 9. Image generation (Pollinations allowed ONLY here)
-    if (/\b(image|draw|picture|photo|illustration|logo|banner|thumbnail|wallpaper)\b/i.test(lower)) {
-        const status = await startWorkingStatus(sock, msg, from);
+    // 10. Image generation (Pollinations only for images)
+    if (/\b(image|draw|picture|photo|illustration|logo|banner|thumbnail|wallpaper)\b/i.test(lower) && !/\b(what|how|why)\b/i.test(lower)) {
+        const status = await startStatus(sock, msg, from, 'working');
         await status.step(2, 'Generating image...');
         const prompt = clean.replace(/^(generate|create|draw|make)?\s*(an?\s*)?(image|picture|photo|illustration|logo|banner|thumbnail)\s*(of|for)?\s*/i, '').trim() || clean;
         const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true`;
@@ -838,9 +1127,9 @@ async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoice
         }, { quoted: msg });
     }
 
-    // 10. Video
-    if (/\b(video|clip|reel|animation)\b/i.test(lower)) {
-        const status = await startWorkingStatus(sock, msg, from);
+    // 11. Video request
+    if (/\b(video|clip|reel|animation)\b/i.test(lower) && !/\b(search|find)\b/i.test(lower)) {
+        const status = await startStatus(sock, msg, from, 'working');
         await status.step(2, 'Generating keyframe & storyboard...');
         const prompt = clean.replace(/^(make|create|generate|a)?\s*(a\s*)?(video|clip|reel|animation)\s*(for|of|about)?\s*/i, '').trim() || clean;
         const imgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent('cinematic keyframe: ' + prompt)}?width=768&height=768&nologo=true`;
@@ -849,40 +1138,46 @@ async function handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoice
         return sock.sendMessage(from, { image: { url: imgUrl }, caption: `done. keyframe + 5s storyboard for: ${prompt}\n\n${script.slice(0, 1000)}` }, { quoted: msg });
     }
 
-    // 11. Code / script / tool
-    if (/\b(code|script|tool|bot|program|app|api|server|function|python|javascript|node|php|bash|shell|build|create|scrape|recon|audit|apk)\b/i.test(lower)) {
-        const status = await startWorkingStatus(sock, msg, from);
-        return handleCodeBuild({ sock, msg, from, key, prompt: clean, status });
+    // 12. Code / script / tool / build request
+    if (/\b(code|script|tool|checker|bot|program|app|api|server|function|python|javascript|node|php|bash|shell|build|create|make me|scrape|recon|audit|apk)\b/i.test(lower)) {
+        const status = await startStatus(sock, msg, from, 'working');
+        return handleCodeBuild({ sock, msg, from, key, prompt: clean, status, session });
     }
 
-    // 12. Normal chat
-    const status = await startWorkingStatus(sock, msg, from);
+    // 13. Normal chat -> show "Thinking..." (NOT Working)
+    const status = await startStatus(sock, msg, from, 'thinking');
     try {
-        await status.step(2, 'Thinking...');
-        const answer = await askGroq(clean, AGENT_SYSTEM_PROMPT, 1200, history);
+        const answer = await askGroq(clean, AGENT_SYSTEM_PROMPT, 1500, history);
+
+        // Safety check: if AI accidentally dumped code/HTML in normal chat, package as file instead of text
+        const looksLikeRawHtml = /<!DOCTYPE\s+html|<html[\s>][\s\S]*<\/html>/i.test(answer);
         const blocks = extractCodeBlocks(answer);
-        if (blocks.length) {
-            await status.step(3, 'Packaging code into file...');
-            const cleanCaption = stripCodeBlocks(answer) || `Generated ${blocks.length} file(s).`;
-            const files = blocks.map((b, i) => ({ name: guessFileName(b.lang, i), content: b.code }));
+        if (looksLikeRawHtml || blocks.length) {
+            let files = ensureProperFileNames(parseDelimitedFiles(answer), clean);
+            if (!files.length && blocks.length) {
+                files = blocks.map((b, i) => ({ name: inferFilename(clean || b.lang, b.code, i), content: b.code }));
+            }
+            if (!files.length && looksLikeRawHtml) {
+                files = [{ name: 'index.html', content: answer }];
+            }
+            const cleanCaption = stripCodeBlocks(answer).replace(/<!DOCTYPE[\s\S]*<\/html>/i, '').trim() || 'Generated code file attached below.';
+            session.lastBuild = { type: 'code', prompt: clean, files };
             await status.finish('✅ Ready. Sending file...');
             await sendFilesToUser(sock, msg, from, files, 'generated-code', cleanCaption);
         } else {
+            session.lastText = answer;
             await status.finish(answer.slice(0, 3500));
         }
 
-        // Occasionally reply with a sticker reaction under the user's message (when replying to others)
         if (replyToOther) {
             const shouldSticker = /\b(thanks|thank you|love|lol|haha|nice|cool|sticker|react)\b/i.test(lower) || Math.random() < 0.25;
-            if (shouldSticker) {
-                await sendStickerReaction(sock, msg, from, senderName || clean.slice(0, 12));
-            }
+            if (shouldSticker) await sendStickerReaction(sock, msg, from, senderName || clean.slice(0, 12));
         }
 
         pushHistory(key, 'user', clean);
         pushHistory(key, 'assistant', answer.slice(0, 1200));
     } catch (e) {
-        await status.finish(`AI fallback: ${e.message}`);
+        await status.finish(`I am CYPHER (owned by Crypty). ${e.message}`);
     }
 }
 
@@ -917,23 +1212,18 @@ module.exports = [
                 if (!isOwner) {
                     return sock.sendMessage(from, { text: 'Only the paired bot owner can toggle chatbot/auto-reply mode.\nUse .chatbot <question/task> to talk to the AI.' }, { quoted: msg });
                 }
-                if (sub === 'on' || sub === 'autoreply') {
-                    s.chatbot = true;
-                    s.replyMentions = true;
-                } else if (sub === 'off') {
-                    s.chatbot = false;
-                    s.replyMentions = false;
-                }
+                if (sub === 'on' || sub === 'autoreply') { s.chatbot = true; s.replyMentions = true; }
+                else if (sub === 'off') { s.chatbot = false; s.replyMentions = false; }
                 if (sub !== 'status') saveSettings(s);
                 return sock.sendMessage(from, {
-                    text: `CHATBOT / AUTO-REPLY : ${s.chatbot ? 'ON' : 'OFF'}\n${s.chatbot ? 'I will reply to DMs from anyone and group messages that tag/reply to me or the owner.' : 'Only direct questions/commands will be answered.'}`
+                    text: `CHATBOT / AUTO-REPLY : ${s.chatbot ? 'ON' : 'OFF'}\n${s.chatbot ? 'Replying to DMs from anyone and group tags/replies.' : 'Only direct questions/commands answered.'}`
                 }, { quoted: msg });
             }
 
             const prompt = text.replace(/^\.(chatbot|ai-chat|autochat|cypher|agent)\s*/i, '').trim();
             if (!prompt) {
                 return sock.sendMessage(from, {
-                    text: `Usage:\n.chatbot <message/task>\n.chatbot on — auto-reply to anyone who tags/messages in DM or group\n.chatbot off — disable auto-reply\n.chatbot list everything you can do`
+                    text: `Usage:\n.chatbot <message/task>\n.chatbot on/off\n.chatbot build me a python ban checker\n.chatbot send as pdf`
                 }, { quoted: msg });
             }
 
@@ -954,16 +1244,26 @@ module.exports = [
             else if (sub === 'off') { s.chatbot = false; s.replyMentions = false; }
             else { s.chatbot = !s.chatbot; s.replyMentions = s.chatbot; }
             saveSettings(s);
-            await sock.sendMessage(from, {
-                text: `AUTO-REPLY : ${s.chatbot ? 'ON — replying to anyone who messages in DM or tags/replies in groups' : 'OFF'}`
-            }, { quoted: msg });
+            await sock.sendMessage(from, { text: `AUTO-REPLY : ${s.chatbot ? 'ON' : 'OFF'}` }, { quoted: msg });
+        }
+    },
+    {
+        name: 'pdf',
+        aliases: ['topdf', 'makepdf'],
+        category: 'AI',
+        description: 'Convert text, last build, or quoted message into a real .pdf file.',
+        usage: '<text> | reply to message',
+        async execute({ sock, msg, from, text }) {
+            const session = getSession(from);
+            const status = await startStatus(sock, msg, from, 'working');
+            return handlePdfConvert({ sock, msg, from, text, session, status });
         }
     },
     {
         name: 'stickerreact',
         aliases: ['sreact', 'reactsticker'],
         category: 'AI',
-        description: 'Reply to a message with a sticker (shows below the message like a reacted message).',
+        description: 'Reply to a message with a sticker (shows below it like a reacted message).',
         usage: '[reply/quoted]',
         async execute({ sock, msg, from, args }) {
             const seed = args.join(' ') || 'cypher';
@@ -991,26 +1291,26 @@ module.exports = [
         usage: '<gsk_...>',
         async execute({ sock, msg, from, args, getSettings, saveSettings }) {
             const key = (args[0] || '').trim();
-            if (!key || !key.startsWith('gsk_')) {
-                return sock.sendMessage(from, { text: 'Usage: .setgroq gsk_xxxxxxxxxxxxxxxx' }, { quoted: msg });
-            }
+            if (!key || !key.startsWith('gsk_')) return sock.sendMessage(from, { text: 'Usage: .setgroq gsk_xxxxxxxxxxxxxxxx' }, { quoted: msg });
             const s = getSettings();
             s.groqKey = key;
             saveSettings(s);
             groqDisabled = false;
             cachedValidModels = null;
-            await sock.sendMessage(from, { text: '✅ Groq API key saved. Text AI will now use Groq first (sticker/image generation remains free).' }, { quoted: msg });
+            await sock.sendMessage(from, { text: '✅ Groq API key saved.' }, { quoted: msg });
         }
     },
     {
         name: 'code',
         aliases: ['build', 'website', 'portfolio', 'tool', 'script', 'scraper'],
         category: 'AI',
-        description: 'Build code/website/portfolio/scraper and send as file/zip.',
-        usage: '<what to build or url>',
+        description: 'Build code/website/portfolio/scraper in any language and send as proper file/zip.',
+        usage: '<what to build>',
         async execute({ sock, msg, from, args, isOwner }) {
             const prompt = args.join(' ').trim();
-            if (!prompt) return sock.sendMessage(from, { text: 'Usage: .code a premium portfolio in html' }, { quoted: msg });
+            if (!prompt) return sock.sendMessage(from, { text: 'Usage: .code build a python whatsapp ban checker' }, { quoted: msg });
+            const session = getSession(from);
+            const status = await startStatus(sock, msg, from, 'working');
             await handleNaturalTask({ sock, msg, text: prompt, from, isOwner, pendingChoices: new Map(), BOT_CONFIG, replyToOther: false });
         }
     },
@@ -1070,3 +1370,4 @@ module.exports.askAI = askGroq;
 module.exports.handleNaturalTask = handleNaturalTask;
 module.exports.sendStickerReaction = sendStickerReaction;
 module.exports.getStickerUrl = getStickerUrl;
+module.exports.createPdfBuffer = createPdfBuffer;
