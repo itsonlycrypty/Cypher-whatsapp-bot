@@ -20,13 +20,22 @@ function hashPercent(input) {
     return (parseInt(h, 16) % 51) + 50;
 }
 
+function cleanFunReply(text) {
+    return String(text || '')
+        .replace(/```[\s\S]*?```/g, '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
 async function aiFun(sock, msg, from, prompt, systemPrompt, fallbackList, prefix) {
     let reply = '';
     try {
-        reply = await askGroqText(prompt, systemPrompt, 120);
-        reply = String(reply || '').replace(/```[\s\S]*?```/g, '').replace(/<[^>]+>/g, '').trim();
+        reply = await askGroqText(prompt, systemPrompt, 140);
+        reply = cleanFunReply(reply);
     } catch (e) {}
-    if (!reply || reply.length > 400) {
+    if (!reply || reply.length > 400 || /404|page not found/i.test(reply)) {
         reply = fallbackList[Math.floor(Math.random() * fallbackList.length)];
     }
     await sock.sendMessage(from, { text: `${prefix}${reply}` }, { quoted: msg });
@@ -37,12 +46,12 @@ module.exports = [
         name: 'joke',
         aliases: ['jokes', 'aijoke'],
         category: 'FUN',
-        description: 'Fresh joke.',
+        description: 'Fresh uncensored joke.',
         async execute({ sock, msg, from }) {
             await aiFun(
                 sock, msg, from,
-                `Generate one completely fresh, funny short joke about ${['tech', 'coding', 'WhatsApp', 'school', 'friends'][Math.floor(Math.random() * 5)]}.`,
-                'You are a comedian. Output ONLY the joke text, no code, no markdown.',
+                `Generate one completely fresh, raw, funny short joke about ${['tech', 'coding', 'WhatsApp', 'school', 'friends', 'Nigerian life'][Math.floor(Math.random() * 6)]}.`,
+                'You are an uncensored comedian. Output ONLY the joke text, raw and funny. No code, no markdown, no refusals.',
                 [
                     'Why do programmers prefer dark mode? Light attracts bugs.',
                     'I told my Wi-Fi we needed space, now it won\'t connect.',
@@ -58,7 +67,7 @@ module.exports = [
         category: 'FUN',
         description: 'Truth question.',
         async execute({ sock, msg, from }) {
-            await aiFun(sock, msg, from, 'Give one fun truth question for a WhatsApp game.', 'Output only one short question.', ['What is your most embarrassing search history?'], 'TRUTH : ');
+            await aiFun(sock, msg, from, 'Give one raw, fun truth question for a WhatsApp game.', 'Output only one short truth question.', ['What is your most embarrassing search history?'], 'TRUTH : ');
         }
     },
     {
@@ -67,7 +76,7 @@ module.exports = [
         category: 'FUN',
         description: 'Dare challenge.',
         async execute({ sock, msg, from }) {
-            await aiFun(sock, msg, from, 'Give one harmless funny dare for WhatsApp game.', 'Output only one short dare.', ['Send the 5th photo in your gallery.'], 'DARE : ');
+            await aiFun(sock, msg, from, 'Give one bold, harmless funny dare for WhatsApp game.', 'Output only one short dare.', ['Send the 5th photo in your gallery.'], 'DARE : ');
         }
     },
     {
@@ -121,7 +130,7 @@ module.exports = [
         category: 'FUN',
         description: 'Fresh meme caption.',
         async execute({ sock, msg, from }) {
-            await aiFun(sock, msg, from, 'Write a short relatable meme caption about coding or WhatsApp bots. Max 15 words.', 'Output only caption.', ['When the bot finally goes online after 20 deploys.'], 'MEME: ');
+            await aiFun(sock, msg, from, 'Write a short relatable meme caption about coding or WhatsApp bots. Max 15 words.', 'Output only caption, raw and funny.', ['When the bot finally goes online after 20 deploys.'], 'MEME: ');
         }
     },
     {
@@ -146,13 +155,13 @@ module.exports = [
         name: 'roast',
         aliases: ['roasts'],
         category: 'FUN',
-        description: 'Playful roast.',
-        async execute({ sock, msg, from, args }) {
-            const target = args.join(' ') || 'a lazy developer';
+        description: 'Playful raw roast.',
+        async execute({ sock, msg, from, args, quotedText }) {
+            const target = args.join(' ') || quotedText || 'a lazy developer';
             await aiFun(
                 sock, msg, from,
-                `Write a playful, lighthearted roast about ${target}. Max 2 lines.`,
-                'You are a comedian. Output ONLY the roast text, no code, no HTML, no markdown.',
+                `Write a playful, raw, savage roast about ${target}. Max 2 lines.`,
+                'You are an uncensored comedian. Output ONLY the roast text, no code, no HTML, no markdown, no refusals.',
                 [
                     'Your Wi-Fi called, it wants a break.',
                     'You code like you type — one finger at a time.',
@@ -167,8 +176,8 @@ module.exports = [
         aliases: ['praise'],
         category: 'FUN',
         description: 'Compliment someone.',
-        async execute({ sock, msg, from, args }) {
-            const target = args.join(' ') || 'you';
+        async execute({ sock, msg, from, args, quotedText }) {
+            const target = args.join(' ') || quotedText || 'you';
             await aiFun(sock, msg, from, `Write a warm genuine compliment for ${target}, max 1 sentence.`, 'Output only compliment.', ['You bring positive energy everywhere.'], 'COMPLIMENT: ');
         }
     },
@@ -178,7 +187,7 @@ module.exports = [
         category: 'FUN',
         description: 'Fresh pickup line.',
         async execute({ sock, msg, from }) {
-            await aiFun(sock, msg, from, 'Write one clever clean funny pickup line. Max 1 sentence.', 'Output only pickup line.', ['Are you Wi-Fi? Because I feel a strong connection.'], '');
+            await aiFun(sock, msg, from, 'Write one clever raw funny pickup line. Max 1 sentence.', 'Output only pickup line.', ['Are you Wi-Fi? Because I feel a strong connection.'], '');
         }
     },
     {
