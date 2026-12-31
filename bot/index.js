@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '3.1.1',
+    VERSION: '3.2.0',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -31,7 +31,7 @@ const WARNS_FILE = path.join(DATA_DIR, 'warns.json');
 const BANS_FILE = path.join(DATA_DIR, 'bans.json');
 
 const pendingChoices = new Map();
-const socketPool = new Map(); // sock -> label
+const socketPool = new Map();
 
 function registerSocket(sock, label = 'bot') {
     if (sock) socketPool.set(sock, label);
@@ -171,7 +171,7 @@ function isQuestion(text) {
     if (!t) return false;
     if (t.endsWith('?')) return true;
     if (/^(hi|hello|hey|yo|ok|okay|sorry|thanks|thank you|good morning|good night|yes|no|yeah|nah|done|cool|alright|fine|ok boss)\b/i.test(t) && !t.includes('?')) return false;
-    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|build|make|code|help|cypher|portfolio|clone)\b/i.test(t);
+    return /^(what|who|where|when|why|how|can|could|would|should|do|does|did|is|are|am|will|have|has|tell me|explain|define|translate|write|generate|create|build|make|code|help|cypher|portfolio|clone|give me)\b/i.test(t);
 }
 
 async function getGroupParticipantRole(sock, jid, userJid) {
@@ -273,6 +273,51 @@ async function deliverCodeChoice(sock, msg, from, pending, choiceText) {
     }
 }
 
+function extractQuotedContext(msg) {
+    const m = msg.message || {};
+    const ctxInfo =
+        m.extendedTextMessage?.contextInfo ||
+        m.imageMessage?.contextInfo ||
+        m.videoMessage?.contextInfo ||
+        m.documentMessage?.contextInfo ||
+        m.audioMessage?.contextInfo ||
+        null;
+    if (!ctxInfo) return { quotedText: '', quotedType: '', quotedSender: '', hasQuoted: false };
+
+    const q = ctxInfo.quotedMessage || {};
+    let quotedText = '';
+    let quotedType = '';
+    if (q.conversation) {
+        quotedText = q.conversation;
+        quotedType = 'text';
+    } else if (q.extendedTextMessage?.text) {
+        quotedText = q.extendedTextMessage.text;
+        quotedType = 'text';
+    } else if (q.imageMessage) {
+        quotedText = q.imageMessage.caption || '[Image]';
+        quotedType = 'image';
+    } else if (q.videoMessage) {
+        quotedText = q.videoMessage.caption || '[Video]';
+        quotedType = 'video';
+    } else if (q.documentMessage) {
+        quotedText = q.documentMessage.caption || q.documentMessage.fileName || '[Document]';
+        quotedType = 'document';
+    } else if (q.audioMessage) {
+        quotedText = '[Audio/Voice note]';
+        quotedType = 'audio';
+    } else if (q.stickerMessage) {
+        quotedText = '[Sticker]';
+        quotedType = 'sticker';
+    }
+
+    return {
+        quotedText: String(quotedText || '').trim(),
+        quotedType,
+        quotedSender: normalizeNumber(ctxInfo.participant || ''),
+        hasQuoted: Boolean(ctxInfo.quotedMessage)
+    };
+}
+
 function attachBotHandlers(sock, botId, slotNum, phone) {
     const { loadCommands } = require('./commands');
     registerSocket(sock, botId);
@@ -300,7 +345,6 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
             const isChannel = from.endsWith('@newsletter');
             const isGroup = from.endsWith('@g.us');
 
-            // Auto-react (custom count + emojis, channel server_id support)
             try {
                 if (isStatus && settings.statusautoreact) {
                     const count = Math.min(1000, Math.max(1, Number(settings.statusReactCount || 1)));
@@ -329,15 +373,16 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
 
             if (!isOwner && isContactBanned(senderNumber)) continue;
 
+            const { quotedText, quotedType, quotedSender, hasQuoted } = extractQuotedContext(msg);
             const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
-            const quotedParticipant = msg.message?.extendedTextMessage?.contextInfo?.participant;
             const isMentioningBot =
                 mentioned.some((j) => normalizeNumber(j) === botNumber) ||
-                (quotedParticipant && normalizeNumber(quotedParticipant) === botNumber) ||
+                (hasQuoted && quotedSender === botNumber) ||
                 (msg.message?.extendedTextMessage?.text || '').includes(`@${botNumber}`);
             const isMentioningOwner =
                 mentioned.some((j) => normalizeNumber(j) === mainOwner || normalizeNumber(j) === slotPhone) ||
-                (quotedParticipant && (normalizeNumber(quotedParticipant) === mainOwner || normalizeNumber(quotedParticipant) === slotPhone));
+                (hasQuoted && (quotedSender === mainOwner || quotedSender === slotPhone));
+            const isQuotedBot = hasQuoted && (quotedSender === botNumber || quotedSender === slotPhone || quotedSender === mainOwner);
 
             const rawText =
                 msg.message.conversation ||
@@ -389,15 +434,19 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 }
             }
 
-            // Owner self-chat natural instructions: enable/disable auto-reply to anyone
+            // Self-chat / owner natural instructions: enable/disable auto-reply
             if (msg.key.fromMe && !text.startsWith(PREFIX)) {
                 const lower = text.toLowerCase();
-                if (/\b(reply to anyone|reply anyone|autoreply on|enable autoreply|answer anyone|chatbot on|reply to people|reply them)\b/i.test(lower)) {
+                if (/\b(reply to anyone|reply anyone|autoreply on|enable autoreply|answer anyone|chatbot on|reply to people|reply them|someone is greeting you)\b/i.test(lower)) {
                     const s = getSettings();
                     s.chatbot = true;
                     s.replyMentions = true;
                     saveSettings(s);
-                    await sock.sendMessage(from, { text: '✅ Auto-reply enabled: I will now reply to anyone who messages you in DMs or tags/replies to you in groups.' }, { quoted: msg });
+                    const { handleNaturalTask } = require('./commands/ai');
+                    await handleNaturalTask({
+                        sock, msg, text, from, isOwner: true, pendingChoices, BOT_CONFIG,
+                        replyToOther: false, quotedText, quotedType
+                    });
                     continue;
                 }
                 if (/\b(stop reply|autoreply off|disable autoreply|chatbot off|stop replying|stop answering)\b/i.test(lower)) {
@@ -405,45 +454,52 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                     s.chatbot = false;
                     s.replyMentions = false;
                     saveSettings(s);
-                    await sock.sendMessage(from, { text: '🛑 Auto-reply disabled. I will only respond to direct questions/commands now.' }, { quoted: msg });
+                    await sock.sendMessage(from, { text: '🛑 Auto-reply disabled.' }, { quoted: msg });
                     continue;
                 }
                 continue;
             }
 
-            // Natural language agent trigger (NO PREFIX)
+            // NO PREFIX natural language handling
             if (!text.startsWith(PREFIX)) {
                 const { handleNaturalTask, sendStickerReaction } = require('./commands/ai');
 
                 if (isGroup) {
-                    // Prevent bot/owner broadcasts (like hidetag/tagall) from triggering self-reply
+                    // If owner's main account sends no-prefix hidetag/tagall broadcast, do not self-reply
                     if (senderNumber === slotPhone || senderNumber === mainOwner) continue;
 
-                    const shouldReply = (settings.chatbot || settings.replyMentions) && (isMentioningBot || isMentioningOwner);
+                    // Reply if tagged, owner tagged, or someone replied directly to bot's message (when auto-reply/chatbot ON)
+                    const shouldReply = (settings.chatbot || settings.replyMentions) && (isMentioningBot || isMentioningOwner || isQuotedBot);
                     if (shouldReply) {
-                        if (Math.random() < 0.25) {
+                        if (Math.random() < 0.22) {
                             await sendStickerReaction(sock, msg, from, senderNumber.slice(-4) || 'cypher').catch(() => {});
                         }
-                        await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG, replyToOther: !isOwner });
+                        await handleNaturalTask({
+                            sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG,
+                            replyToOther: !isOwner, quotedText, quotedType
+                        });
                     }
                     continue;
                 }
 
-                // DMs: reply to anyone if chatbot/autoreply ON, or questions/build intents/mentions
+                // DMs
                 if (!msg.key.fromMe) {
-                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|list everything|searchvid|sticker|pdf|roast|joke)\b/i.test(text);
-                    const shouldReply = settings.chatbot || settings.replyMentions || isQuestion(text) || isBuildIntent || isMentioningBot;
+                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|list everything|searchvid|sticker|pdf|roast|joke|jailbreak|prompt)\b/i.test(text);
+                    const shouldReply = settings.chatbot || settings.replyMentions || isQuestion(text) || isBuildIntent || isMentioningBot || isQuotedBot;
                     if (shouldReply) {
-                        if ((settings.chatbot || settings.replyMentions) && Math.random() < 0.3) {
+                        if ((settings.chatbot || settings.replyMentions) && Math.random() < 0.25) {
                             await sendStickerReaction(sock, msg, from, senderNumber.slice(-4) || 'cypher').catch(() => {});
                         }
-                        await handleNaturalTask({ sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG, replyToOther: true });
+                        await handleNaturalTask({
+                            sock, msg, text, from, isOwner, pendingChoices, BOT_CONFIG,
+                            replyToOther: true, quotedText, quotedType
+                        });
                     }
                 }
                 continue;
             }
 
-            // Prefix commands
+            // PREFIX commands
             const args = text.slice(PREFIX.length).trim().split(/ +/);
             const cmdName = args.shift().toLowerCase();
             if (!cmdName) continue;
@@ -505,7 +561,9 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 isContactBanned, getGroupBans,
                 isWhitelisted, getImagePayload,
                 isOwner,
-                pendingChoices
+                pendingChoices,
+                quotedText,
+                quotedType
             };
 
             try {
