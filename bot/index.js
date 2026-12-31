@@ -10,7 +10,7 @@ const {
 
 const BOT_CONFIG = {
     BOT_NAME: 'CYPHER',
-    VERSION: '3.1.0',
+    VERSION: '3.1.1',
     OWNER_NAME: 'Crypty',
     DEVELOPER: 'Crypty',
     OWNER_NUMBER: '2347016334222',
@@ -58,7 +58,7 @@ function normalizeNumber(input) {
 }
 
 function getSettings() {
-    return readJson(SETTINGS_FILE, {
+    const s = readJson(SETTINGS_FILE, {
         prefix: BOT_CONFIG.PREFIX,
         botName: BOT_CONFIG.BOT_NAME,
         ownerName: BOT_CONFIG.OWNER_NAME,
@@ -81,6 +81,9 @@ function getSettings() {
         groqKey: '',
         whitelist: [BOT_CONFIG.OWNER_NUMBER]
     });
+    if (typeof s.chatbot !== 'boolean') s.chatbot = false;
+    if (typeof s.replyMentions !== 'boolean') s.replyMentions = false;
+    return s;
 }
 
 function saveSettings(s) { writeJson(SETTINGS_FILE, s); }
@@ -182,7 +185,6 @@ async function getGroupParticipantRole(sock, jid, userJid) {
     }
 }
 
-// Multi-account reaction sender (supports channels via server_id + custom count up to 1000)
 const reactionLocks = new Map();
 
 async function sendMultipleReactions(sock, jid, msgOrKey, count, emojis) {
@@ -414,7 +416,10 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
                 const { handleNaturalTask, sendStickerReaction } = require('./commands/ai');
 
                 if (isGroup) {
-                    const shouldReply = (settings.chatbot || settings.replyMentions) && (isMentioningBot || isMentioningOwner || isOwner);
+                    // Prevent bot/owner broadcasts (like hidetag/tagall) from triggering self-reply
+                    if (senderNumber === slotPhone || senderNumber === mainOwner) continue;
+
+                    const shouldReply = (settings.chatbot || settings.replyMentions) && (isMentioningBot || isMentioningOwner);
                     if (shouldReply) {
                         if (Math.random() < 0.25) {
                             await sendStickerReaction(sock, msg, from, senderNumber.slice(-4) || 'cypher').catch(() => {});
@@ -426,7 +431,7 @@ function attachBotHandlers(sock, botId, slotNum, phone) {
 
                 // DMs: reply to anyone if chatbot/autoreply ON, or questions/build intents/mentions
                 if (!msg.key.fromMe) {
-                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|list everything|searchvid|sticker|pdf)\b/i.test(text);
+                    const isBuildIntent = /\b(portfolio|website|build|clone|code|script|tool|app|generate|create|make|image|video|browse|inspect|scraper|github|what can you do|list everything|searchvid|sticker|pdf|roast|joke)\b/i.test(text);
                     const shouldReply = settings.chatbot || settings.replyMentions || isQuestion(text) || isBuildIntent || isMentioningBot;
                     if (shouldReply) {
                         if ((settings.chatbot || settings.replyMentions) && Math.random() < 0.3) {
